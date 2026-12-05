@@ -279,6 +279,7 @@ dashboard by hand.
 | `/register NAME` | allowlisted | Print an `ALLOWED_USERS=` line to copy into `.env` (does not save by itself) |
 | `/dashboard` | allowlisted | Re-send latest HTML dashboard |
 | `/build_dashboard` | allowlisted | Build the dashboard now and send it to `DASHBOARD_CHAT_ID` |
+| `/payment_reminder` | allowlisted | Send the Payment reminder to `DASHBOARD_CHAT_ID` now (nothing when all are entered) |
 | `/categories` | allowlisted | List categories |
 | `/reloadcats` | allowlisted | Reload categories + presets |
 | `/test_connection` | allowlisted | Ping Google Sheets |
