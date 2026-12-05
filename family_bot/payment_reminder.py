@@ -47,10 +47,9 @@ NOT_YOURS_TEXT = "Сумму вводит тот, кто нажал «⚡ Вне
 
 @dataclass(frozen=True)
 class DuePayment:
-    """A monthly Preset not entered this month and the month's rows of its Category."""
+    """A monthly Preset not entered this month."""
 
     preset: dict
-    same_category: tuple[Row, ...]
 
 
 @dataclass
@@ -104,8 +103,7 @@ def due_payments(presets: list[dict], rows: list[Row], month: str) -> list[DuePa
             continue
         if any(_same_text(r.comment, preset["name"]) for r in this_month):
             continue
-        same = tuple(r for r in this_month if _same_text(r.category, preset["category"]))
-        due.append(DuePayment(preset=preset, same_category=same))
+        due.append(DuePayment(preset=preset))
     return due
 
 
@@ -116,17 +114,11 @@ def new_reminder(payments: list[DuePayment], month: str) -> Reminder:
 
 
 def _payment_block(payment: DuePayment) -> str:
-    """HTML: the Preset name in bold, then its Category's rows of the month in a quote."""
+    """HTML: the Preset name in bold, its amount and Category."""
     preset = payment.preset
     amount = ("сумма не задана" if preset["amount"] is None
               else format_amount(preset["amount"], preset["currency"]))
-    head = f"{look.bold(preset['name'])} — " + look.escape(f"{amount} · {preset['category']}")
-    have = []
-    for r in payment.same_category:
-        tail = f" — {r.comment}" if r.comment.strip() else ""
-        have.append(look.escape(
-            f"уже есть: {r.date_text} — {format_amount(r.amount, r.currency)}{tail}"))
-    return "\n".join([head, look.quote("\n".join(have))]) if have else head
+    return f"{look.bold(preset['name'])} — " + look.escape(f"{amount} · {preset['category']}")
 
 
 def message_text(reminder: Reminder) -> str:

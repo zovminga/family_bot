@@ -136,10 +136,10 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   text; statistics answers use the same look since #105. Not checked in a real
   Telegram yet.
 - Payment reminder in look B (issue #106, spec `docs/specs/2026-11-bot-look.md`
-  stories 52–55): title in bold; each payment is a block «<b>Preset</b> — 850 € ·
-  Category», the month's rows of that Category below it in a quote («уже есть:
-  дата — сумма — комментарий»); blocks split by an empty line; human text
-  escaped. «⚡ Внести: <name>» is `success` (green), «✅ Уже внесено» has no
+  stories 52–55): title in bold; each payment is a line «<b>Preset</b> — 850 € ·
+  Category»; lines split by an empty line; human text escaped. The quote with
+  the month's rows of the same Category («уже есть: …») was removed at the
+  family's request: the reminder lists only what is not entered. «⚡ Внести: <name>» is `success` (green), «✅ Уже внесено» has no
   style. The reply after «⚡ Внести» is «✅ Сохранено» with
   «<b>Аренда — 850 €</b> / Жильё · 20.11 · Оба» in a quote
   (`undo.saved_text` since #107). The amount prompt says
@@ -166,9 +166,9 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   `docs/specs/2026-11-large-receipt-reminders.md`): on the 5th and 20th at
   `PAYMENT_REMINDER_HOUR` (default 10) in `TZ_NAME` the bot sends to
   `DASHBOARD_CHAT_ID` the monthly Presets with no Data row this month whose
-  comment equals the Preset name (case and outer spaces ignored). Under each:
-  the month's Data rows of the same Category («уже есть: дата — сумма —
-  комментарий»), so a person decides; nothing is credited by guess. All
+  comment equals the Preset name (case and outer spaces ignored); nothing is
+  credited by guess. Which Presets are reminded: the «напоминать» column of the
+  Preset sheet (only «да» or «1»; no column → all monthly Presets). All
   entered → no message. No chat or no Sheets → no job. Buttons per payment:
   «⚡ Внести: <name>» saves at once (sheet Category, Currency, Spender; Preset
   name as comment; today; no Large mark) and replies «✅ Сохранено» with
@@ -176,7 +176,7 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   `ForceReply` (works in a group with privacy mode), only the presser's reply
   counts, same checks as manual input. «✅ Уже внесено» removes the line and
   writes nothing. Optional Regular_expenses column «напоминать»: present →
-  only rows with «да». The reminder lives in `bot_data`; after a restart its
+  only rows with «да» or «1». The reminder lives in `bot_data`; after a restart its
   buttons answer «Напоминание устарело после обновления бота», and a reminder
   whose hour passes while the bot is down is skipped. Code:
   `payment_reminder.py` (no Telegram), `payment_reminder_bot.py`. Tests:

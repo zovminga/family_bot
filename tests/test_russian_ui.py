@@ -317,7 +317,7 @@ def test_payment_reminder_texts() -> None:
     texts += [button[0] for row in pr.buttons(rem) for button in row]
     rem.open.clear()
     texts.append(pr.message_text(rem))
-    assert "уже есть: 03.11.2026 — 300 дин — кофе" in texts[0]
+    assert "уже есть" not in texts[0]
     assert_russian(texts)
 
 

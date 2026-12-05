@@ -135,14 +135,12 @@ def test_last_records_escape_comment_and_category() -> None:
     assert "Еда <дом>" in shown(analytics.format_last_n([], category="Еда <дом>"))
 
 
-def test_payment_reminder_escapes_preset_and_comments() -> None:
+def test_payment_reminder_escapes_preset() -> None:
     preset = {"name": "Аренда <кв>", "amount": 850.0, "currency": "€", "category": "Жильё & Ко",
               "who": "Оба", "section": "monthly"}
-    rows = [Row(date=date(2026, 11, 4), month="2026-11", category="Жильё & Ко", amount=10.0,
-                currency="€", who="Анна", comment=NASTY)]
-    reminder = pr.new_reminder(pr.due_payments([preset], rows, "2026-11"), "2026-11")
+    reminder = pr.new_reminder(pr.due_payments([preset], [], "2026-11"), "2026-11")
     seen = shown(pr.message_text(reminder))
-    assert "Аренда <кв>" in seen and "Жильё & Ко" in seen and NASTY in seen
+    assert "Аренда <кв>" in seen and "Жильё & Ко" in seen
 
 
 # ---------- buttons ----------
