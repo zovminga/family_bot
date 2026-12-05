@@ -298,7 +298,7 @@ it sends the HTML file to `DASHBOARD_CHAT_ID` and stores its `file_id` in the
 
 **Config** — column A: header + category names  
 **Data** — Date, Month, Category, Amount, Currency, Who, Comment, Large (Large expense mark; the bot adds it if missing)  
-**Regular_expenses** — preset templates (optional). An optional «напоминать» column limits the Payment reminder to monthly rows marked «да»; without the column every monthly preset is reminded  
+**Regular_expenses** — preset templates (optional). An optional «напоминать» column limits the Payment reminder to monthly rows marked «да» or «1»; without the column every monthly preset is reminded  
 **Meta** — dashboard `file_id` for `/dashboard`  
 **Users** — Recent currencies of each Telegram account (the bot fills it)
 

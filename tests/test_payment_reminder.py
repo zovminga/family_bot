@@ -64,13 +64,6 @@ def test_payment_entered_last_month_or_with_other_comment_is_due() -> None:
     assert due.preset is RENT
 
 
-def test_due_payment_lists_same_category_rows_of_the_month() -> None:
-    same = row(4, "Жильё", 800, "квартира", currency="€")
-    rows = [same, row(5, "Жильё", 1, "старое", month="2026-10"), row(6, "Еда", 5, "кофе")]
-    [due] = pr.due_payments([RENT], rows, MONTH)
-    assert due.same_category == (same,)
-
-
 def test_oneoff_presets_are_never_due() -> None:
     assert pr.due_payments([SAUNA], [], MONTH) == []
 
@@ -105,29 +98,34 @@ def test_remind_column_keeps_only_rows_with_yes() -> None:
     assert [d.preset["name"] for d in pr.due_payments(presets, [], MONTH)] == ["Аренда"]
 
 
+def test_remind_column_with_one_and_zero() -> None:
+    grid = [[*GRID_HEAD, "напоминать?"],
+            ["Аренда", "850", "Жильё", "Оба", "1"],
+            ["маникюр", "4000", "Красота", "Лиза", "0"]]
+    presets = [{**p, "section": "monthly"} for p in regular.parse_regular(grid)["monthly"]]
+    assert [d.preset["name"] for d in pr.due_payments(presets, [], MONTH)] == ["Аренда"]
+
+
 # ---------- message text and buttons ----------
 
 def reminder(*presets: dict, rows: Optional[list[Row]] = None) -> pr.Reminder:
     return pr.new_reminder(pr.due_payments(list(presets), rows or [], MONTH), MONTH)
 
 
-def test_message_shows_each_payment_as_a_block_with_same_category_rows() -> None:
+def test_message_lists_only_payments_without_other_rows() -> None:
     rem = reminder(RENT, BILLS, rows=[row(4, "Жильё", 800, "квартира", currency="€")])
     assert pr.message_text(rem) == (
         "🔔 <b>Ноябрь 2026: ещё не внесены платежи</b>\n\n"
-        "<b>Аренда</b> — 850 € · Жильё\n"
-        "<blockquote>уже есть: 04.11.2026 — 800 € — квартира</blockquote>\n\n"
+        "<b>Аренда</b> — 850 € · Жильё\n\n"
         "<b>Коммуналка</b> — сумма не задана · Счета\n\n"
         f"{pr.HINT}")
 
 
 def test_message_escapes_human_text() -> None:
     odd = {**RENT, "name": "M&M <3", "category": "Дом & сад"}
-    rem = reminder(odd, rows=[row(4, "Дом & сад", 5, "<b>кофе</b>"), row(5, "Дом & сад", 7, "")])
+    rem = reminder(odd)
     text = pr.message_text(rem)
     assert "<b>M&amp;M &lt;3</b> — 850 € · Дом &amp; сад" in text
-    assert ("<blockquote>уже есть: 04.11.2026 — 5 дин — &lt;b&gt;кофе&lt;/b&gt;\n"
-            "уже есть: 05.11.2026 — 7 дин</blockquote>") in text  # no comment → no tail
 
 
 def test_pay_is_green_and_already_has_no_style() -> None:

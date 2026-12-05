@@ -26,6 +26,10 @@ from family_bot.sheets import SheetsClient, open_client
 from family_bot.sheet_data import parse_amount
 
 
+# «напоминать» cell values that keep a Preset in the Payment reminder.
+REMIND_YES = {"да", "1"}
+
+
 def _find_col(header: list[str], substr: str) -> Optional[int]:
     for i, h in enumerate(header):
         if substr in str(h).strip().lower():
@@ -38,7 +42,7 @@ def parse_regular(values: list[list[str]],
     """Split the sheet grid into {'monthly': [...], 'oneoff': [...]}.
 
     Each item: {name, amount, currency, category, who}; with a «напоминать»
-    column also ``remind`` (True for «да»). Section dividers are
+    column also ``remind`` (True for «да» or «1»). Section dividers are
     skipped. A row without an amount is skipped in the one-off section and
     kept with ``amount=None`` in the monthly section; its Currency is the
     column holding a non-number mark («?»), else ``base_currency``.
@@ -93,9 +97,9 @@ def parse_regular(values: list[list[str]],
         item = {"name": name, "amount": amount, "currency": currency,
                 "category": category, "who": who}
         if remind_col is not None:
-            # Payment reminder: with the column only rows marked «да» are reminded.
+            # Payment reminder: with the column only rows marked «да» or «1» are reminded.
             cell = row[remind_col] if remind_col < len(row) else ""
-            item["remind"] = str(cell).strip().lower() == "да"
+            item["remind"] = str(cell).strip().lower() in REMIND_YES
         result[section].append(item)
     return result
 
