@@ -232,6 +232,51 @@ def test_post_init_without_chat_or_sheets_has_no_reminder(
     assert reminder_jobs(queue) == []
 
 
+class NowQueue:
+    """Job queue with one named job, for /payment_reminder."""
+
+    def __init__(self, jobs: list[SimpleNamespace]) -> None:
+        self.jobs = jobs
+        self.once: list[dict[str, Any]] = []
+
+    def get_jobs_by_name(self, name: str) -> list[SimpleNamespace]:
+        return [j for j in self.jobs if j.name == name]
+
+    def run_once(self, callback: Callable[..., Any], **kwargs: Any) -> None:
+        self.once.append({"callback": callback, **kwargs})
+
+
+class CommandMessage:
+    def __init__(self) -> None:
+        self.replies: list[str] = []
+
+    async def reply_text(self, text: str, **kw: Any) -> None:
+        self.replies.append(text)
+
+
+def command(queue: NowQueue) -> tuple[SimpleNamespace, SimpleNamespace, CommandMessage]:
+    msg = CommandMessage()
+    return SimpleNamespace(effective_message=msg), SimpleNamespace(job_queue=queue), msg
+
+
+def test_payment_reminder_command_runs_the_job_once_now() -> None:
+    load = lambda: ([], [])  # noqa: E731
+    queue = NowQueue([SimpleNamespace(name=f"{prb.JOB_NAME}_5", data=load, chat_id=-100)])
+    update, context, msg = command(queue)
+    run(prb.send_now(update, context))  # type: ignore[arg-type]
+    [job] = queue.once
+    assert job["callback"] is prb.send_reminder and job["when"] == 0
+    assert job["data"] is load and job["chat_id"] == -100
+    assert msg.replies == [prb.NOW_STARTED]
+
+
+def test_payment_reminder_command_without_job_says_not_set() -> None:
+    queue = NowQueue([])
+    update, context, msg = command(queue)
+    run(prb.send_now(update, context))  # type: ignore[arg-type]
+    assert queue.once == [] and msg.replies == [prb.NOW_NOT_SET]
+
+
 # ---------- the job ----------
 
 class FakeBot:

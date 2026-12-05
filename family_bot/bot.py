@@ -59,6 +59,7 @@ COMMANDS = [
     BotCommand("start", "Главное меню"),
     BotCommand("dashboard", "Дашборд трат"),
     BotCommand("build_dashboard", "Собрать дашборд заново"),
+    BotCommand("payment_reminder", "Прислать напоминание о платежах сейчас"),
     BotCommand("categories", "Список категорий"),
     BotCommand("reloadcats", "Перечитать категории и заготовки из таблицы"),
     BotCommand("cancel", "Отменить и вернуться в меню"),
@@ -789,6 +790,7 @@ def build_application(bot_token: str) -> Application:
     app.add_handler(conv)
     app.add_handler(CommandHandler("dashboard", dashboard_cmd))
     app.add_handler(CommandHandler("build_dashboard", dashboard_job.build_now))
+    app.add_handler(CommandHandler("payment_reminder", reminder_bot.send_now))
     app.add_handler(CommandHandler("reloadcats", reload_cats))
     app.add_handler(CommandHandler("categories", show_categories))
     app.add_handler(CommandHandler("test_connection", test_connection))

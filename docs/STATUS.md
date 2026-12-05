@@ -167,7 +167,8 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   `PAYMENT_REMINDER_HOUR` (default 10) in `TZ_NAME` the bot sends to
   `DASHBOARD_CHAT_ID` the monthly Presets with no Data row this month whose
   comment equals the Preset name (case and outer spaces ignored); nothing is
-  credited by guess. Which Presets are reminded: the «напоминать» column of the
+  credited by guess. `/payment_reminder` sends the same reminder now, outside
+  the schedule. Which Presets are reminded: the «напоминать» column of the
   Preset sheet (only «да» or «1»; no column → all monthly Presets). All
   entered → no message. No chat or no Sheets → no job. Buttons per payment:
   «⚡ Внести: <name>» saves at once (sheet Category, Currency, Spender; Preset

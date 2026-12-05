@@ -33,6 +33,10 @@ from family_bot.sheet_data import DATE_FMT, MONTH_FMT, Row
 
 DAYS_OF_MONTH = (5, 20)
 JOB_NAME = "payment_reminder"
+NOW_STARTED = ("🔔 Проверяю платежи. Если что-то не внесено, "
+               "напоминание придёт в общий чат.")
+NOW_NOT_SET = ("Напоминание не настроено: нужны <code>DASHBOARD_CHAT_ID</code> "
+               "и доступ к таблице.")
 
 # Reads (Presets, Data rows) from the sheet; blocking, called in a thread.
 LoadInputs = Callable[[], tuple[list[dict], list[Row]]]
@@ -93,6 +97,33 @@ def schedule(job_queue: JobQueue[CallbackContext], chat_id: int, hour: int,
             name=f"{JOB_NAME}_{day}",
             chat_id=chat_id,
         )
+
+
+async def send_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    /payment_reminder — run the scheduled reminder once, now.
+
+    Takes the chat and the sheet reader from the 5th-of-month job, so the
+    message is the same as a scheduled one. No job (no chat or no Sheets) →
+    ``NOW_NOT_SET``.
+
+    Parameters
+    ----------
+    update : Update
+        The command message.
+    context : ContextTypes.DEFAULT_TYPE
+        Handler context with the job queue.
+    """
+    msg = update.effective_message
+    assert msg is not None and context.job_queue is not None  # command updates have both
+    jobs = context.job_queue.get_jobs_by_name(f"{JOB_NAME}_{DAYS_OF_MONTH[0]}")
+    if not jobs:
+        await msg.reply_text(NOW_NOT_SET)
+        return
+    job = jobs[0]
+    context.job_queue.run_once(send_reminder, when=0, data=job.data,
+                               name=f"{JOB_NAME}_now", chat_id=job.chat_id)
+    await msg.reply_text(NOW_STARTED)
 
 
 async def _redraw(context: ContextTypes.DEFAULT_TYPE, reminder: pr.Reminder) -> None:
