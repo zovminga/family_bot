@@ -24,7 +24,7 @@ LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 # httpx logs each Telegram request URL, which holds the bot token, at INFO.
-QUIET_LOGGERS = ("httpx",)
+QUIET_LOGGERS = ("httpx", "urllib3")  # request lines carry URLs (receipt QR links)
 
 
 class MaskingFormatter(logging.Formatter):

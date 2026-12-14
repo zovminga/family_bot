@@ -31,7 +31,8 @@ bot.py  (handlers, ConversationHandler, allowlist gate, webhook|polling)
     ├── live_card.py            live card: edit one message per step, move it down when buried, delete answers
     ├── undo.py                 «↩️ Отменить» after a save (own last save, 30 min)
     ├── voice_input.py          OGG → Vosk → Claude → draft items
-    ├── photo_input.py          image → Claude Vision → draft items
+    ├── photo_input.py          image → Claude Vision → draft items (receipt fallback)
+    ├── receipt_qr.py           receipt photo: fiscal QR → tax site items → Category rows
     ├── text_input.py           «кофе 350» → voice_input.extract_expenses → Draft
     ├── regular.py              Regular_expenses → preset dicts
     ├── analytics.py            stats on parsed rows (no I/O)
@@ -198,7 +199,7 @@ Created/filled by `scripts/bootstrap_sheet.py`:
 
 | Worksheet | Role |
 |-----------|------|
-| `Data` | Expenses. Columns: Date, Month, Category, Amount, Currency, Who, Comment, Large. `Large` (alias «Крупная») is optional: the Large expense mark, written «да» or empty; on read any non-empty value except «нет», «no», «0», «false» marks the row (`sheet_data.is_large_cell`). A sheet without it reads every row as unmarked; the first marked write adds it after the last header (`expense._headers_for` → `SheetsClient.add_data_column`, one lock against two adds) |
+| `Data` | Expenses. Columns: Date, Month, Category, Amount, Currency, Who, Comment, Large, Receipt. `Receipt` (alias «Чек») is optional: the fiscal receipt number of an Expense saved from a receipt by QR; added like `Large` on the first write that has one; «↩️ Отменить» does not compare it. `Large` (alias «Крупная») is optional: the Large expense mark, written «да» or empty; on read any non-empty value except «нет», «no», «0», «false» marks the row (`sheet_data.is_large_cell`). A sheet without it reads every row as unmarked; the first marked write adds it after the last header (`expense._headers_for` → `SheetsClient.add_data_column`, one lock against two adds) |
 | `Config` | Category list (column A, header + names) |
 | `Regular_expenses` | Human preset table → `regular.parse_regular`. Columns: name, one column per Currency (header word known to `currency.find`: «динары», «евро», «CNY»), «категория», «кто». Divider rows «ежемесячные траты» / «разовые траты» start the sections. The first Currency column holding a number gives amount and Currency. A row with no number: skipped in «разовые траты»; in «ежемесячные траты» it is a Preset with `amount=None` (utilities), Currency from the first Currency column holding any other mark («?»), else `Config.default_currency`. Optional column «напоминать»: when present each Preset gets `remind` (True only for «да» or «1»), and the Payment reminder skips the others; without it Presets have no `remind` key and every monthly one is reminded |
 | `Meta` | Dashboard Telegram `file_id` for `/dashboard` |
@@ -224,7 +225,7 @@ are unaffected, sheet-side date formulas and sorting see text.
 
 **Text** (`text_input.py`): any text in the main menu (`CHOOSE_ACTION`) that is not a menu button goes to `bot.text_expense`. Text with no digit gets `text_input.HINT` without a Claude call. Otherwise `text_input.draft_from_text` calls `voice_input.extract_expenses` (same prompt, snapping and amount check as voice) → `draft_expense.session_from_text` → the same Draft card, the typed text in its quote. No expense found → `HINT`; a Claude error → `errors.NOT_PARSED`. Text only reaches the handler inside the conversation, so after a bot restart the user needs `/start` or a menu button first.
 
-**Photo** (`photo_input.py`): image bytes → Claude Vision line items + semantic buckets → Python grouping/sums → `session_from_receipt`. No fiscal QR / zbar (Render-friendly).
+**Photo** (`receipt_qr.py`, ADR 0001): `bot.photo_handler` calls `receipt_qr.read_receipt` in a thread. zxing-cpp looks for the fiscal QR on the whole image, then on overlapping tiles enlarged ×2 (`find_qr_url`); `parse_url` reads number, total, time and type offline and checks the MD5 (bad MD5 → no QR). Not a normal sale (refund, copy, training…) → `reply` text, no Draft. Items: official JSON (`Accept: application/json`, also gives the shop name) → page token + `POST /specifications` → `journal` text (`fetch_items`, through `Net`: timeout `TIMEOUT_SEC`, size `MAX_RESPONSE_BYTES`, neutral User-Agent). One text Claude call gives each item a Category (`categorize`); Python sums per Category, the comment lists cleaned names («Chips ×2»). Date — receipt time in `TZ_NAME`, Currency «дин», `receipt` number on every item; items sum ≠ total by more than 1 дин → «⚠️ Сумма позиций…» note. No QR or no items → `photo_input.extract_receipt` (Claude Vision line items + semantic buckets → Python grouping/sums) as before. The bot then reads Data and adds «⚠️ Этот чек уже внесён <date>» when the number is there (`already_entered`; saving stays allowed); the card quote is «Чек · <shop> — по QR» / «— по фото». Real check (research doc): the fiscal QR decodes from a Telegram-size photo only as a close-up.
 
 **Draft save:** `draft_expense.save_drafts` → `expense.append_expenses` → one
 `SheetsClient.append_data_rows` call (gspread `append_rows`, `RAW`): all items

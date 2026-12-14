@@ -24,6 +24,8 @@ HEADER_ALIASES: dict[str, list[str]] = {
     "comment": ["comment", "комментарий", "коммент"],
     # Optional: Large expense mark (issue #83). Absent column: no row is marked.
     "large": ["large", "крупная"],
+    # Optional: fiscal receipt number (issue #91). Absent column: "" on read.
+    "receipt": ["receipt", "чек"],
 }
 
 # Large column: the bot writes LARGE_MARK or "". On read any other non-empty
@@ -64,6 +66,8 @@ class Row:
         Comment cell as stored.
     large : bool
         Large expense mark (``is_large_cell``); False without the column.
+    receipt : str
+        Fiscal receipt number; "" without the column.
     """
 
     date: Optional[date]
@@ -74,6 +78,7 @@ class Row:
     who: str
     comment: str
     large: bool = False
+    receipt: str = ""
 
     @property
     def date_text(self) -> str:
@@ -179,6 +184,7 @@ def parse_row(row: list, columns: dict[str, int]) -> Optional[Row]:
         who=cell(row, columns, "who"),
         comment=cell(row, columns, "comment"),
         large=is_large_cell(cell(row, columns, "large")),
+        receipt=cell(row, columns, "receipt"),
     )
 
 

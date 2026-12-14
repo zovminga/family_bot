@@ -448,10 +448,13 @@ def session_from_receipt(
     who: str,
     merchant: str = "",
     note: str = "",
+    source: str = "",
 ) -> DraftSession:
+    """Draft from a receipt; ``source`` («по QR» / «по фото») is added to the quote."""
     for it in items:
         it["who"] = who
-    source = "Чек" + (f" · {merchant}" if merchant else "")
+    source = ("Чек" + (f" · {merchant}" if merchant else "")
+              + (f" — {source}" if source else ""))
     return DraftSession(items=items, transcript=source, note=note)
 
 
@@ -466,6 +469,7 @@ def save_drafts(client: SheetsClient, items: list[dict]) -> list[ExpenseRecord]:
             who=it["who"],
             comment=it["comment"],
             large=_is_large(it),
+            receipt=it.get("receipt", ""),
         )
         for it in items
     ]

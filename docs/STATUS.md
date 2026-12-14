@@ -17,6 +17,17 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 
 ## What works
 
+- Receipt by fiscal QR (issues #90, #91; ADR 0001): a receipt photo goes through
+  `receipt_qr.read_receipt`. zxing-cpp finds the fiscal QR (whole image, then
+  enlarged tiles), the URL is parsed offline with the MD5 check, items come from
+  suf.purs.gov.rs (official JSON → `/specifications` → `journal`), one Claude call
+  sorts them by Category, Python sums. Not a sale → text, no Draft. No QR or no
+  items → Claude Vision as before. The receipt number goes to the new optional
+  Data column `Receipt` («Чек»); a number already in Data gives «⚠️ Этот чек уже
+  внесён <date>», saving allowed. New bot deps: `zxing-cpp`, `pillow`. Checked:
+  unit tests on synthetic QRs and a local run on one real Lidl receipt (close-up
+  decodes, whole-receipt photo does not). Not checked: Render (deps install and
+  requests to the tax site), a real save to the sheet.
 - Card payment (spec `docs/specs/2026-12-bank-push-draft.md`): an iOS 27
   Shortcuts automation on the bank app's notification POSTs
   `{key, text}` to `<RENDER_EXTERNAL_URL>/card-payment` (README step 7). The
@@ -554,7 +565,7 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 
 - New features planned (partly built): Large expense (#83 done: manual input
   and «📅 Этот месяц»; #86 Draft card, #87 stats, #88 dashboard done), receipt
-  items from the Serbian fiscal QR (#84, #90, #91 open); Payment reminder (#89) built. Spec:
+  items from the Serbian fiscal QR (#84 checked; #90, #91 built, see «What works»); Payment reminder (#89) built. Spec:
   [`docs/specs/2026-11-large-receipt-reminders.md`](specs/2026-11-large-receipt-reminders.md);
   decision on the QR: [`docs/adr/0001-receipt-items-from-fiscal-qr.md`](adr/0001-receipt-items-from-fiscal-qr.md).
   GitHub issues with `ready-for-agent` carry the work; the first receipt issue

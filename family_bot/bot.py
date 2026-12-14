@@ -26,6 +26,7 @@ from family_bot import fx
 from family_bot import look
 from family_bot import voice_input as vx
 from family_bot import photo_input as px
+from family_bot import receipt_qr
 from family_bot import text_input
 from family_bot import draft_expense as draft
 from family_bot import large_expense
@@ -426,12 +427,17 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     today = clock.now().strftime(DATE_FMT)
     settings = cfg(context)
     try:
+        # Fiscal QR first; no QR or no answer from the tax site → Claude Vision.
         result = await asyncio.to_thread(
-            px.extract_receipt, bytes(buf), media_type, settings.categories,
-            settings.currencies, today, who, settings.default_currency)
+            receipt_qr.read_receipt, bytes(buf), media_type, settings.categories,
+            settings.currencies, today, who, settings.default_currency,
+            vision=px.extract_receipt)
     except Exception as e:  # noqa: BLE001
         errors.log_exception("Receipt extract", e)
         await status.edit_text(errors.NOT_PARSED)
+        return
+    if result.get("reply"):
+        await status.edit_text(look.escape(result["reply"]))
         return
 
     items = result.get("expenses", [])
@@ -442,11 +448,19 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             + (f"\n{look.escape(note)}" if note else ""))
         return
 
+    notes = [result.get("note", "")]
+    if result.get("receipt") and settings.sheets is not None:
+        try:
+            rows = await asyncio.to_thread(load_expense_rows, settings.sheets)
+            notes.append(receipt_qr.already_entered(rows, result["receipt"]))
+        except Exception as e:  # noqa: BLE001 - the card is shown without the check
+            errors.log_exception("Receipt repeat check", e)
     session = draft.session_from_receipt(
         items,
         who=who,
         merchant=result.get("merchant", ""),
-        note=result.get("note", ""),
+        note="\n".join(n for n in notes if n),
+        source=receipt_qr.SOURCE_LABELS.get(result.get("source", ""), ""),
     )
     await _show_draft(status, context, session)
 

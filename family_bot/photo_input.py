@@ -15,9 +15,9 @@ Pipeline (no extra services — reuses the ANTHROPIC_API_KEY already used for vo
 The bot then shows the SAME editable confirmation card used for voice input, so
 the user can fix category/date/currency before saving to Google Sheets.
 
-We deliberately do NOT read the fiscal QR code: Claude Vision reads the same item
-names directly from the photo, works for any country/receipt, and needs no extra
-system libraries (e.g. libzbar) that are painful to install on Render.
+This is the fallback for receipts: ``receipt_qr.read_receipt`` first looks for the
+Serbian fiscal QR and takes the items from the tax site (ADR 0001). It calls this
+module when there is no QR, the QR is not valid, or the site gives no items.
 """
 from __future__ import annotations
 

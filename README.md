@@ -168,6 +168,12 @@ ANTHROPIC_API_KEY=sk-ant-...
 BASE_CURRENCY=EUR   # used when the words or the receipt name no currency
 ```
 
+**Serbian receipts.** Photograph the big QR at the bottom of the receipt close
+up, so it fills most of the frame. The bot then takes the items and prices
+from the tax site (suf.purs.gov.rs), sorts them by Category and warns when the
+same receipt is already in Data. A photo of the whole receipt usually has the
+QR too small: the bot then reads the photo with Claude, as for any receipt.
+
 Without the key, manual entry by category and presets still work. A voice
 message is still turned into text, but the bot only shows the text and says it
 could not parse the expense.
@@ -351,7 +357,7 @@ it sends the HTML file to `DASHBOARD_CHAT_ID` and stores its `file_id` in the
 ## Sheet layout (after bootstrap)
 
 **Config** — column A: header + category names  
-**Data** — Date, Month, Category, Amount, Currency, Who, Comment, Large (Large expense mark; the bot adds it if missing)  
+**Data** — Date, Month, Category, Amount, Currency, Who, Comment, Large (Large expense mark; the bot adds it if missing), Receipt (fiscal receipt number; the bot adds it if missing)  
 **Regular_expenses** — preset templates (optional). An optional «напоминать» column limits the Payment reminder to monthly rows marked «да» or «1»; without the column every monthly preset is reminded  
 **Meta** — dashboard `file_id` for `/dashboard`  
 **Users** — Recent currencies of each Telegram account (the bot fills it)
