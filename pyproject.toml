@@ -74,6 +74,7 @@ select = ["E4", "E7", "E9", "F", "T20"]
 "scripts/test_google_sheets.py" = ["E402", "T20"]
 # Manual CLI scripts: print() is their report to the person running them.
 "scripts/bootstrap_sheet.py" = ["T20"]
+"scripts/card_payment_shortcut.py" = ["T20"]
 
 [tool.mypy]
 python_version = "3.12"
