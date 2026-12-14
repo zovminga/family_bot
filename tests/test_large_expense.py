@@ -138,7 +138,7 @@ def test_hand_mark_in_the_sheet_is_read(cell: str, expected: bool) -> None:
 def test_bootstrap_layout_has_large_column() -> None:
     from family_bot.sheets import DATA_HEADERS
 
-    assert DATA_HEADERS[-1] == "Large"
+    assert "Large" in DATA_HEADERS
 
 
 # --- Undo ---

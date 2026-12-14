@@ -14,18 +14,19 @@ from typing import Optional, Union
 
 from family_bot.sheet_data import (DATE_FMT, LARGE_MARK, MONTH_FMT, parse_amount,
                                    resolve_columns)
-from family_bot.sheets import DATA_HEADERS, DATA_LARGE_HEADER, SheetsClient
+from family_bot.sheets import (DATA_HEADERS, DATA_LARGE_HEADER, DATA_RECEIPT_HEADER,
+                               SheetsClient)
 
 # Fields every Data sheet must have a column for. Month is optional: readers
 # derive it from the date when the column is absent.
 REQUIRED_FIELDS = ("date", "category", "amount", "currency", "who", "comment")
 # Text fields compared when looking a written Expense up again (amount apart).
-# Large is left out: a person may change the mark in the sheet.
+# Large and Receipt are left out: a person may change them in the sheet.
 MATCH_TEXT_FIELDS = ("date", "category", "currency", "who", "comment")
 # One undo at a time across Users: rows found by one read must not shift
 # under another undo's delete before this delete runs.
 _DELETE_LOCK = threading.Lock()
-# Two marked saves at once must not both add the Large column.
+# Two saves at once must not both add the same optional column.
 _COLUMN_LOCK = threading.Lock()
 # Amounts are stored to cents, so two amounts closer than this are equal.
 AMOUNT_TOLERANCE = 0.005
@@ -43,6 +44,8 @@ class ExpenseRecord:
     comment: str = ""
     # Large expense mark; written to the optional Large column.
     large: bool = False
+    # Fiscal receipt number; written to the optional Receipt column.
+    receipt: str = ""
 
     def month(self) -> str:
         return datetime.strptime(self.date, DATE_FMT).strftime(MONTH_FMT)
@@ -77,6 +80,7 @@ class ExpenseRecord:
             "who": self.who,
             "comment": self.comment,
             "large": LARGE_MARK if self.large else "",
+            "receipt": self.receipt,
         }
         row: list = [""] * (max(columns.values()) + 1)
         for field, idx in columns.items():
@@ -84,23 +88,31 @@ class ExpenseRecord:
         return row
 
 
-def _has_large_column(headers: list[str]) -> bool:
-    return "large" in resolve_columns(headers)
+def _needed_columns(records: list[ExpenseRecord]) -> dict[str, str]:
+    """Optional fields these records write → header to add when the sheet lacks it."""
+    needed = {}
+    if any(r.large for r in records):
+        needed["large"] = DATA_LARGE_HEADER
+    if any(r.receipt for r in records):
+        needed["receipt"] = DATA_RECEIPT_HEADER
+    return needed
 
 
 def _headers_for(client: SheetsClient, records: list[ExpenseRecord]) -> list[str]:
-    """Data headers to lay the records out by; adds the Large column when needed.
+    """Data headers to lay the records out by; adds the Large / Receipt column when needed.
 
-    A sheet without headers keeps the default layout (DATA_HEADERS has Large).
+    A sheet without headers keeps the default layout (DATA_HEADERS has both).
     """
     headers = client.read_data_headers()
-    if (not any(r.large for r in records) or not any(str(h).strip() for h in headers)
-            or _has_large_column(headers)):
+    needed = _needed_columns(records)
+    if (not any(str(h).strip() for h in headers)
+            or all(f in resolve_columns(headers) for f in needed)):
         return headers
     with _COLUMN_LOCK:
         headers = client.read_data_headers()
-        if not _has_large_column(headers):
-            headers = client.add_data_column(DATA_LARGE_HEADER)
+        for field, header in needed.items():
+            if field not in resolve_columns(headers):
+                headers = client.add_data_column(header)
     return headers
 
 

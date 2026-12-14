@@ -39,6 +39,10 @@ An Expense proposed from voice, typed text («кофе 350»), receipt photo or 
 Each Draft card has its own short id; several can be open at once.
 _Avoid_: Pending expense, suggestion
 
+**Receipt**:
+A Serbian fiscal receipt with its QR. Its items come from the tax site, and its number goes into the Receipt column of every Expense saved from it, so the same receipt can be recognised again. A receipt photo without a readable QR is read from the photo instead.
+_Avoid_: Check, invoice (except for the number), bill
+
 **Card payment**:
 A household member's bank reporting that their card was just charged: amount, Currency and merchant, read from the bank app's notification on their iPhone. It is not an Expense; the bot turns it into a Draft for that person, with them as Spender and the merchant's clean name as comment. Two reports of the same charge make one Card payment.
 _Avoid_: Transaction, Apple Pay payment (any card charge counts, not only Apple Pay), Expense (before it is saved)

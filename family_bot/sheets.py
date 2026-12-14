@@ -40,8 +40,10 @@ META_UPDATED_AT_CELL = "B2"
 # Optional Data column for the Large expense mark; the bot adds it on the
 # first marked write, so older sheets work without it.
 DATA_LARGE_HEADER = "Large"
+# Optional Data column for the fiscal receipt number (issue #91), added the same way.
+DATA_RECEIPT_HEADER = "Receipt"
 DATA_HEADERS = ["Date", "Month", "Category", "Amount", "Currency", "Who", "Comment",
-                DATA_LARGE_HEADER]
+                DATA_LARGE_HEADER, DATA_RECEIPT_HEADER]
 CONFIG_HEADER = "Categories"
 DEFAULT_CATEGORIES = [
     "Food",
