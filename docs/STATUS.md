@@ -32,6 +32,10 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   of `run_webhook`. Checked: unit tests and an offline run with a real
   `Application`; not checked on Render or with a real iPhone automation yet.
   Not done from the spec: the same warning on a receipt photo card.
+  `scripts/card_payment_shortcut.py <url> <ids…>` makes a key and a signed
+  iPhone shortcut per person (macOS `shortcuts sign`) and prints the
+  `CARD_PAYMENT_KEYS` value; the automation itself is still made by hand
+  (Apple does not share automations). Import on an iPhone not checked yet.
 - Dashboard build in the bot (issue #119): on the 1st at `MONTHLY_SUMMARY_HOUR`
   (default 9, `TZ_NAME`) and on `/build_dashboard` the bot runs the same build
   as `dashboard/run.sh` (`build_dashboard.build_from_env` → `build_and_publish`)

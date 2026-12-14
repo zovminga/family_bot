@@ -279,6 +279,24 @@ a Draft card to that person's private chat with the bot. Nothing is saved
 until «✅ Сохранить» is pressed. Needs iOS 27 (the Notification trigger),
 `ANTHROPIC_API_KEY` and the bot in webhook mode on Render.
 
+**Quick way (Mac).** One command makes a key and a ready, signed shortcut for
+each person and prints the `CARD_PAYMENT_KEYS` value (the Mac must be signed in
+to iCloud):
+
+```bash
+python3 scripts/card_payment_shortcut.py https://<name>.onrender.com <telegram_id1> <telegram_id2>
+```
+
+The files `Оплата картой <id>.shortcut` appear on the Desktop. They hold the
+keys: AirDrop each file to its person's iPhone, do not send it in a chat. Then:
+add `CARD_PAYMENT_KEYS` on Render (step 2 below); on the iPhone open the file →
+**Add Shortcut**; Shortcuts → **Automation** → **+** → **Notification** →
+the bank apps → **Run Immediately** → **Run Shortcut** → «Оплата картой». If no
+card comes, open the automation and set the Run Shortcut input to
+**Shortcut Input**.
+
+**By hand:**
+
 1. Make a key for each person:
 
    ```bash
