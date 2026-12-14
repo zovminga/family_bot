@@ -270,3 +270,39 @@ def test_falls_back_to_photo(image: bytes, net: FakeNet) -> None:
     result = read(image, net, calls)
     assert len(calls) == 1 and result["source"] == "photo"
     assert result["merchant"] == "Photo shop" and result["receipt"] == ""
+
+
+def test_unencoded_plus_in_url_is_base64_not_space() -> None:
+    url = make_url()
+    raw_value = url[len(rq.VERIFY_PREFIX):].replace("%2B", "+")
+    assert rq.parse_url(rq.VERIFY_PREFIX + raw_value) is not None
+
+
+def test_journal_discount_line_does_not_end_the_items() -> None:
+    journal = "\n".join([
+        "Назив   Цена         Кол.         Укупно",
+        "Bread/KOM/1 (Ђ)",
+        "       100,00          1          100,00",
+        "Discount (Ђ)",
+        "       -10,00          1          -10,00",
+        "----------------------------------------",
+    ])
+    assert [i.total for i in rq.items_from_journal(journal)] == [100.0, -10.0]
+
+
+def test_claude_failure_on_items_falls_back_to_photo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)  # categorize raises
+    calls: list = []
+    net = FakeNet(json_body={"invoiceRequest": {"items": [{"name": "A", "totalPrice": 5}]}})
+    result = read(qr_jpeg(make_url(5)), net, calls)
+    assert len(calls) == 1 and result["source"] == "photo"
+
+
+def test_photo_path_hints_at_a_close_up_of_the_qr() -> None:
+    assert rq.CLOSE_UP_HINT in read(b"no qr", FakeNet())["note"]
+
+
+def test_prompt_has_item_amounts(claude: type[FakeAnthropic]) -> None:
+    claude.reply = {"categories": ["Food"]}
+    rq.categorize([rq.Item("Bread", 120.5)], CATS)
+    assert "1. Bread — 120.5 дин" in claude.prompts[0]

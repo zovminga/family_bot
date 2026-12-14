@@ -30,8 +30,8 @@ import struct
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable, Optional
-from urllib.parse import parse_qs, urlparse
+from typing import Callable, Iterator, Optional
+from urllib.parse import unquote
 
 import requests
 import zxingcpp
@@ -51,6 +51,7 @@ SPECIFICATIONS_URL = f"{SITE}/specifications"
 USER_AGENT = "Mozilla/5.0 (compatible; family-bot receipt reader)"
 TIMEOUT_SEC = 10
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+CHUNK_BYTES = 64 * 1024
 RECEIPT_CURRENCY = "дин"
 
 # Layout of the decoded ``vl`` bytes (TaxCore «Create a QR Code»).
@@ -73,11 +74,14 @@ ITEM_CODE_TAIL = re.compile(r"/[^/]{1,10}/\w+$")
 # Tax label at the end of a journal name line: «Name (Ђ)».
 JOURNAL_LABEL = re.compile(r"\s*\([^()]{1,3}\)\s*$")
 JOURNAL_NUMBERS = re.compile(r"^\s*(-?[\d.]+,\d+)\s+(-?[\d.,]+)\s+(-?[\d.]+,\d+)\s*$")
+SEPARATOR_CHARS = frozenset("-=")
 TOKEN_RE = re.compile(r"viewModel\.Token\('([^']+)'\)")
 
 NOT_A_SALE = ("🧾 Это не обычный чек продажи (возврат, копия или пробный чек). "
               "Такой чек не вношу.")
 TOTAL_MISMATCH = "⚠️ Сумма позиций {items} не равна итогу чека {total}"
+CLOSE_UP_HINT = ("💡 Сербский чек точнее по QR: сфотографируй большой QR внизу чека крупно, "
+                 "чтобы он занял почти весь кадр.")
 ALREADY_ENTERED = "⚠️ Этот чек уже внесён {date}"
 # Card quote suffix by where the items came from.
 SOURCE_LABELS = {"qr": "по QR", "photo": "по фото"}
@@ -117,7 +121,7 @@ class Net:
 def _read_limited(resp: requests.Response) -> bytes:
     resp.raise_for_status()
     body = b""
-    for chunk in resp.iter_content(64 * 1024):
+    for chunk in resp.iter_content(CHUNK_BYTES):
         body += chunk
         if len(body) > MAX_RESPONSE_BYTES:
             raise ValueError("response too large")
@@ -148,9 +152,8 @@ def _decode(image: Image.Image) -> Optional[str]:
     return None
 
 
-def _tiles(image: Image.Image) -> list[Image.Image]:
-    """Overlapping parts of the image, each enlarged ``TILE_SCALE`` times."""
-    tiles = []
+def _tiles(image: Image.Image) -> Iterator[Image.Image]:
+    """Overlapping parts of the image, each enlarged ``TILE_SCALE`` times, one at a time."""
     width, height = image.size
     for n in TILE_GRIDS:
         tw, th = int(width / n * (1 + TILE_OVERLAP)), int(height / n * (1 + TILE_OVERLAP))
@@ -159,9 +162,8 @@ def _tiles(image: Image.Image) -> list[Image.Image]:
                 left = min(int(i * width / n), width - tw)
                 top = min(int(j * height / n), height - th)
                 tile = image.crop((max(left, 0), max(top, 0), left + tw, top + th))
-                tiles.append(tile.resize((tile.width * TILE_SCALE, tile.height * TILE_SCALE),
-                                         Image.Resampling.BICUBIC))
-    return tiles
+                yield tile.resize((tile.width * TILE_SCALE, tile.height * TILE_SCALE),
+                                  Image.Resampling.BICUBIC)
 
 
 def find_qr_url(image_bytes: bytes) -> Optional[str]:
@@ -208,11 +210,12 @@ def parse_url(url: str) -> Optional[Invoice]:
     """
     if not url.startswith(VERIFY_PREFIX):
         return None
-    values = parse_qs(urlparse(url).query).get("vl") or []
-    if not values:
+    # unquote, not parse_qs: a «+» left unencoded by a POS is Base64, not a space.
+    value = unquote(url[len(VERIFY_PREFIX):].split("&", 1)[0])
+    if not value:
         return None
     try:
-        raw = base64.b64decode(values[0], validate=True)
+        raw = base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError):
         return None
     if len(raw) < MIN_QR_BYTES or hashlib.md5(raw[:-MD5_LEN]).digest() != raw[-MD5_LEN:]:
@@ -234,7 +237,19 @@ def parse_url(url: str) -> Optional[Invoice]:
 # ---------- items from the site ----------
 
 def clean_name(name: str) -> str:
-    """«Pringles Original/KOM/0207357 (Ђ)» → «Pringles Original»."""
+    """
+    Item name without the unit, store code and tax label.
+
+    Parameters
+    ----------
+    name : str
+        «Pringles Original/KOM/0207357 (Ђ)».
+
+    Returns
+    -------
+    str
+        «Pringles Original»; the input itself when nothing is left after cleaning.
+    """
     name = JOURNAL_LABEL.sub("", " ".join(str(name).split()))
     return ITEM_CODE_TAIL.sub("", name).strip() or name.strip()
 
@@ -266,7 +281,7 @@ def items_from_journal(journal: str) -> list[Item]:
     items: list[Item] = []
     name_parts: list[str] = []
     for line in lines[start:]:
-        if line.strip().startswith(("-", "=")):
+        if line.strip() and set(line.strip()) <= SEPARATOR_CHARS:
             break
         numbers = JOURNAL_NUMBERS.match(line)
         if numbers and name_parts:
@@ -336,7 +351,7 @@ def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
 
 def _prompt(items: list[Item], categories: list[str]) -> str:
     cats = "\n".join(f"- {c}" for c in categories)
-    lines = "\n".join(f"{i}. {it.name}" for i, it in enumerate(items, 1))
+    lines = "\n".join(f"{i}. {it.name} — {it.total:g} дин" for i, it in enumerate(items, 1))
     return (
         "Это позиции сербского кассового чека. Для каждой выбери ровно одну категорию "
         f"из списка.\n\nКатегории:\n{cats}\n\nПозиции:\n{lines}\n\n"
@@ -386,14 +401,28 @@ def _comment(names: list[str]) -> str:
 
 
 def group_by_category(items: list[Item], categories: list[str]) -> list[dict]:
-    """One expense per Category in first-seen order; amounts summed in Python."""
-    order: dict[str, list[Item]] = {}
+    """
+    One expense per Category in first-seen order; amounts summed in Python.
+
+    Parameters
+    ----------
+    items : list[Item]
+        Receipt items.
+    categories : list[str]
+        Category of each item, same order.
+
+    Returns
+    -------
+    list[dict]
+        ``comment``, ``amount`` and ``category`` per Category.
+    """
+    groups: dict[str, list[Item]] = {}
     for item, category in zip(items, categories):
-        order.setdefault(category, []).append(item)
+        groups.setdefault(category, []).append(item)
     return [{"comment": _comment([it.name for it in group]),
              "amount": round(sum(it.total for it in group), 2),
              "category": category}
-            for category, group in order.items()]
+            for category, group in groups.items()]
 
 
 def already_entered(rows: list[Row], number: str) -> str:
@@ -465,8 +494,13 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
                 "receipt": invoice.number, "total": invoice.total, "reply": NOT_A_SALE}
     if invoice is not None:
         items, merchant = fetch_items(invoice, net)
+        try:
+            categories_of = categorize(items, categories) if items else []
+        except Exception as err:  # noqa: BLE001 - Claude down: read the photo instead
+            logger.warning("Receipt items not sorted: %s", type(err).__name__)
+            items = []
         if items:
-            expenses = group_by_category(items, categorize(items, categories))
+            expenses = group_by_category(items, categories_of)
             date = invoice.time.astimezone(clock.family_tz()).strftime(DATE_FMT)
             for e in expenses:
                 e["currency"] = RECEIPT_CURRENCY
@@ -482,4 +516,5 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
                     "source": "qr", "receipt": invoice.number, "total": invoice.total}
     result = vision(image_bytes, media_type, categories, currencies, today, who,
                     default_currency)
-    return {**result, "source": "photo", "receipt": "", "total": None}
+    note = "\n".join(n for n in (result.get("note", ""), CLOSE_UP_HINT) if n)
+    return {**result, "note": note, "source": "photo", "receipt": "", "total": None}
