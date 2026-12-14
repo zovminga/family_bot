@@ -558,7 +558,11 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   [`docs/specs/2026-11-large-receipt-reminders.md`](specs/2026-11-large-receipt-reminders.md);
   decision on the QR: [`docs/adr/0001-receipt-items-from-fiscal-qr.md`](adr/0001-receipt-items-from-fiscal-qr.md).
   GitHub issues with `ready-for-agent` carry the work; the first receipt issue
-  needs a real receipt from the owner.
+  needs a real receipt from the owner. #84 checked on one Lidl receipt
+  (2026-12-14, research doc «Answers from one real receipt»): `/specifications` and the official
+  JSON both return the items, names end in `/KOM/<code>`, no GTIN; the fiscal QR decodes from a
+  Telegram-size photo only as a close-up; the site once answered 400 to every request for about
+  15 minutes, cause unknown. Not checked yet: requests from Render, a DM receipt.
 
 - Currency picker (issue #33): Recent currencies are read from `Users` once
   per User per bot process (cache in `user_data`), so a hand edit of `Users`

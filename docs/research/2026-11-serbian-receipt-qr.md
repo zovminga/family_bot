@@ -294,6 +294,34 @@ Takeaways:
 5. Whether PURS publishes any terms of use or API policy for suf.purs.gov.rs (none found).
 6. Exact VAT label → product type mapping in Serbian VAT law (not checked).
 
+### Answers from one real receipt (2026-12-14, issue #84)
+
+One owner's receipt, from Lidl, not DM. Issued 2026-12-12. Checked from the owner's Mac on a home
+IP in Serbia. The receipt and its URL stay local. Below are only the findings.
+
+- **Q1, official JSON.** `invoiceRequest.items` **is present** for this receipt: 7 items, the same
+  count as the paper. The top-level keys are the same as in §2b. The `journal` has 41 lines.
+- **Q2, `/specifications`.** `success: true`, 7 items with `name`, `quantity`, `unitPrice`, `total`,
+  `label`. Each name has the form `<product name>/KOM/<store item code>`, so strip the `/KOM/…` tail
+  before the names go to Claude or into the comment. `gtin` is an **empty string** for every item,
+  so there is no product-category lookup by GTIN. Identical items come as separate lines, the same as
+  on the paper.
+- **Q3, blocking.** For about 15 minutes every request to the verification URL got `400` with an
+  empty body: plain curl, `requests`, browser headers, `Accept: application/json`. The site root
+  answered `200` at the same time. The same URL opened on the owner's iPhone. After that, every
+  variant answered `200`, including plain curl with no headers. **The cause is not known.** No header
+  is needed. The bot must treat `400` as "site did not answer" and fall back to Claude Vision. Not
+  checked: requests from Render.
+- **Q4, decode from a photo.** The photo was 960×1280, the size Telegram gives a compressed photo.
+  - A photo of the **whole receipt**: zxing-cpp read only the small store QR, a Lidl internal code
+    and not the fiscal URL. The fiscal QR (version 20+) was not decoded on the full photo. It was not
+    decoded on upscaled crops (×2–×6), with sharpening or with thresholds either: about 3 px per
+    module after JPEG compression.
+  - A **close-up**, the fiscal QR filling most of the frame: decoded at once on the full photo. The
+    offline parse matched the paper (invoice number, total, time, type Sale) and the MD5 matched.
+  - So the bot needs the fiscal QR large in the frame. The hint to the person must ask for a
+    close-up of the QR. Not checked: a photo sent as a file.
+
 ## Sources
 
 Primary unless marked. All accessed 2026-11-19.
