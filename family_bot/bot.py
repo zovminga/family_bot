@@ -16,6 +16,7 @@ from telegram.ext import (
 )
 
 from family_bot import auth
+from family_bot import card_payment_bot
 from family_bot import clock
 from family_bot import config
 from family_bot import currency_picker as picker
@@ -37,6 +38,7 @@ from family_bot import payment_reminder as reminder
 from family_bot import payment_reminder_bot as reminder_bot
 from family_bot import regular
 from family_bot import undo
+from family_bot import web
 from family_bot.flows import manual as flow_manual
 from family_bot.flows import stats as flow_stats
 from family_bot.conversation_states import State
@@ -828,12 +830,15 @@ def main():
         webhook_url = f"{render_url}/{config.WEBHOOK_PATH}"
         logger.info("Running in webhook mode, URL: %s", webhook_url)
         # The path is public; Telegram proves itself with the secret_token header instead.
-        app.run_webhook(
-            listen="0.0.0.0",
+        # Own server (not run_webhook): it also takes Card payments from iPhones.
+        web.run(
+            app,
             port=port,
             url_path=config.WEBHOOK_PATH,
             webhook_url=webhook_url,
             secret_token=secret,
+            on_card_payment=lambda application, user_id, text: card_payment_bot.handle(
+                application, user_id, text, load_expense_rows),
         )
 
 
