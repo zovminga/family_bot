@@ -243,6 +243,7 @@ Both files hold household data, so they stay out of the public repo.
 | `DASHBOARD_SPENDER_ALIASES` | optional, dashboard: one Spender under several spellings, as in `.env` |
 | `DASHBOARD_FILES_DIR` | optional, `/etc/secrets` when you added the dashboard Secret Files above |
 | `WEBHOOK_SECRET` | recommended: a random string of 1–256 characters `A–Z a–z 0–9 _ -` (command below) |
+| `CARD_PAYMENT_KEYS` | optional, Card payment keys `key:telegram_id,key:telegram_id` (step 7) |
 
 Render sets `RENDER_EXTERNAL_URL` (the service address) by itself. When it is
 set, the bot runs in webhook mode, and the log says `Running in webhook mode`.
@@ -269,6 +270,40 @@ process. If the process is not running at that hour on the 1st (a deploy, a
 restart, or an instance that sleeps when idle), that month's summary and
 build are skipped, not run later. Send `/build_dashboard` to build the
 dashboard by hand.
+
+### 7. Card payments from iPhone (optional, Render only)
+
+After a card payment the bank app on the iPhone shows a notification. An
+automation in the Shortcuts app sends its text to the bot, and the bot sends
+a Draft card to that person's private chat with the bot. Nothing is saved
+until «✅ Сохранить» is pressed. Needs iOS 27 (the Notification trigger),
+`ANTHROPIC_API_KEY` and the bot in webhook mode on Render.
+
+1. Make a key for each person:
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+2. On Render add `CARD_PAYMENT_KEYS` = `<key1>:<telegram_id1>,<key2>:<telegram_id2>`.
+   Each id must be in `ALLOWED_USERS`. Each person must have pressed `/start`
+   in the private chat with the bot, or the bot cannot write to them.
+3. On each iPhone: Shortcuts → **Automation** → **+** → **Notification** →
+   **App** → the bank app (one automation per bank app) → **Run Immediately**.
+4. Add one action, **Get Contents of URL**:
+   - URL: `<RENDER_EXTERNAL_URL>/card-payment`;
+   - Method: `POST`;
+   - Request Body: `JSON`, two Text fields: `key` = that person's key,
+     `text` = **Shortcut Input**.
+5. Pay with the card. A Draft card «💳 Оплата картой» comes to the private chat.
+
+The bot reads the notification with Claude: amount, Currency, merchant and
+Category (the merchant's past Categories in Data are hints). Ads, incoming
+money and codes give no card. Two notifications of one charge within 10
+minutes give one card. If Data already has the same amount on the same day,
+the card says so. The notification text is not saved, logged or shown: it
+holds card digits and the balance. A wrong key gets 403 and one log line
+without the key.
 
 ## Commands
 

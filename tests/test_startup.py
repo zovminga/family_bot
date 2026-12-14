@@ -158,7 +158,7 @@ def test_main_registers_post_init(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def run_main_in_webhook_mode(monkeypatch: pytest.MonkeyPatch,
                              secret: str | None) -> dict[str, Any]:
-    """Start main() with RENDER_EXTERNAL_URL set and return run_webhook's kwargs."""
+    """Start main() with RENDER_EXTERNAL_URL set and return web.run's kwargs."""
     calls: list[dict[str, Any]] = []
     monkeypatch.setenv("BOT_TOKEN", "123:abc")
     monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://bot.example.com")
@@ -167,7 +167,7 @@ def run_main_in_webhook_mode(monkeypatch: pytest.MonkeyPatch,
     else:
         monkeypatch.setenv(config.WEBHOOK_SECRET_ENV, secret)
     monkeypatch.setattr(bot.config, "load_env_file", lambda: None)
-    monkeypatch.setattr(bot.Application, "run_webhook", lambda self, **kw: calls.append(kw))
+    monkeypatch.setattr(bot.web, "run", lambda app, **kw: calls.append(kw))
     bot.main()
     return calls[0]
 

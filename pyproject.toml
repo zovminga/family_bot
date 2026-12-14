@@ -82,6 +82,8 @@ files = [
     "family_bot/amount_input.py",
     "family_bot/analytics.py",
     "family_bot/auth.py",
+    "family_bot/card_payment.py",
+    "family_bot/card_payment_bot.py",
     "family_bot/clock.py",
     "family_bot/config.py",
     "family_bot/conversation_states.py",
@@ -111,6 +113,7 @@ files = [
     "family_bot/text_input.py",
     "family_bot/undo.py",
     "family_bot/voice_input.py",
+    "family_bot/web.py",
 ]
 
 [[tool.mypy.overrides]]

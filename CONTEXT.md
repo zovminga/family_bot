@@ -35,9 +35,13 @@ An Expense marked as outside routine spending (flight tickets, a laptop), shown 
 _Avoid_: One-off / разовая трата (that is a Preset section), outlier, anomaly
 
 **Draft**:
-An Expense proposed from voice, typed text («кофе 350») or receipt photo, shown for review before it is saved.
+An Expense proposed from voice, typed text («кофе 350»), receipt photo or a Card payment, shown for review before it is saved.
 Each Draft card has its own short id; several can be open at once.
 _Avoid_: Pending expense, suggestion
+
+**Card payment**:
+A household member's bank reporting that their card was just charged: amount, Currency and merchant, read from the bank app's notification on their iPhone. It is not an Expense; the bot turns it into a Draft for that person, with them as Spender and the merchant's clean name as comment. Two reports of the same charge make one Card payment.
+_Avoid_: Transaction, Apple Pay payment (any card charge counts, not only Apple Pay), Expense (before it is saved)
 
 **Live card**:
 One bot message that a step-by-step flow keeps editing instead of sending a new question per step (Draft edits, manual input, the amount of a ⚡ Preset without one). The person's answers to it are deleted in a private chat; when newer bot messages bury it, it is sent again at the bottom.
@@ -48,7 +52,7 @@ A reusable Expense from the Regular_expenses sheet (monthly or one-off). A Prese
 _Avoid_: Default expense, regular (as a noun), template
 
 **Payment reminder**:
-A message to the shared chat on the 5th and 20th listing the monthly Presets not yet entered this month, each with the Expenses of its Category already in Data this month, so a person decides whether it is still due.
+A message to the chat set in `DASHBOARD_CHAT_ID` on the 5th and 20th (or on request) listing the monthly Presets marked for reminding that are not yet entered this month, with a button to enter each one.
 _Avoid_: Notification, alert, overdue payment
 
 **Sheets**:

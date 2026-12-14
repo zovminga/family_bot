@@ -3,9 +3,9 @@
 > Living handoff. Agents update this at the end of every meaningful task
 > (see `AGENTS.md` → Keep docs fresh). Newest facts on top inside each section.
 
-**Last updated:** 2026-11-26  
-**Updated by:** agent session (issue #119: dashboard build moved into the bot on Render)  
-**Product code tip:** branch for issue #119 (2026-11-26) — the bot builds the dashboard on the 1st at `MONTHLY_SUMMARY_HOUR` and on `/build_dashboard`, in a thread, sends it to `DASHBOARD_CHAT_ID` and stores its `file_id` in Meta; household dashboard files come from `DASHBOARD_FILES_DIR`  
+**Last updated:** 2026-12-14  
+**Updated by:** agent session (Card payment: bank notifications from iPhones → Draft)  
+**Product code tip:** branch `claude/card-payment-draft` (2026-12-14) — webhook mode runs the bot's own tornado server (`web.py`) with `/telegram` and `/card-payment`; a bank notification sent by an iOS Shortcuts automation becomes a Draft card in the person's private chat  
 **Repo:** https://github.com/zovminga/family_bot.git (public)
 
 ## Snapshot
@@ -17,6 +17,21 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 
 ## What works
 
+- Card payment (spec `docs/specs/2026-12-bank-push-draft.md`): an iOS 27
+  Shortcuts automation on the bank app's notification POSTs
+  `{key, text}` to `<RENDER_EXTERNAL_URL>/card-payment` (README step 7). The
+  key (`CARD_PAYMENT_KEYS`, «key:telegram_id» pairs, id must be allowlisted)
+  names the person. Claude reads the text (charge or not, amount, Currency,
+  clean merchant, Category with past Data Categories of that merchant as
+  hints); the bot sends a Draft «💳 Оплата картой» to that person's private
+  chat. Ads / incoming money / codes → nothing. Same person, amount and
+  Currency within 10 min → one card (Raiffeisen sends two notifications per
+  charge). Same amount, Currency and day in Data → warning line on the card.
+  The text is never saved, logged or shown. Webhook mode now runs
+  `web.serve` (own tornado server, same lifecycle as `run_webhook`) instead
+  of `run_webhook`. Checked: unit tests and an offline run with a real
+  `Application`; not checked on Render or with a real iPhone automation yet.
+  Not done from the spec: the same warning on a receipt photo card.
 - Dashboard build in the bot (issue #119): on the 1st at `MONTHLY_SUMMARY_HOUR`
   (default 9, `TZ_NAME`) and on `/build_dashboard` the bot runs the same build
   as `dashboard/run.sh` (`build_dashboard.build_from_env` → `build_and_publish`)
@@ -499,6 +514,10 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 
 ## Open
 
+- Card payment, owner steps after the merge: make two keys, add
+  `CARD_PAYMENT_KEYS` on Render, set up the automation on each iPhone
+  (README step 7), check a real payment. Лиза's banks are not checked yet.
+  Receipt photo card does not warn about a same-amount Card payment yet.
 - Dashboard on Render (issue #119), owner steps after the merge: on Render
   add `DASHBOARD_FROM_MONTH`, `DASHBOARD_SPENDER_ALIASES`, Secret Files
   `theme_keywords.json` and `manual_adjustments.csv`, and

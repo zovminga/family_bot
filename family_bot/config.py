@@ -49,6 +49,10 @@ DEFAULT_SUMMARY_HOUR = 9
 # Hour of the 5th and 20th (family time zone) when the Payment reminder is sent.
 REMINDER_HOUR_ENV = "PAYMENT_REMINDER_HOUR"
 DEFAULT_REMINDER_HOUR = 10
+# Card payment keys: «key:telegram_id» pairs, comma-separated, one key per person's iPhone.
+CARD_PAYMENT_KEYS_ENV = "CARD_PAYMENT_KEYS"
+# A key is a secret in a phone automation: long enough not to be guessed.
+MIN_CARD_PAYMENT_KEY_LEN = 16
 HOURS_IN_DAY = 24
 
 OpenSheets = Callable[[str, str], SheetsClient]
@@ -74,6 +78,8 @@ class Config:
     # Large expense threshold and its Currency (LARGE_EXPENSE_THRESHOLD, «1000 EUR»).
     large_threshold: float = large_expense.DEFAULT_THRESHOLD
     large_threshold_currency: str = large_expense.DEFAULT_THRESHOLD_CURRENCY
+    # Card payment key -> Telegram id (CARD_PAYMENT_KEYS); empty: the feature is off.
+    card_payment_keys: dict[str, int] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
 
@@ -228,6 +234,52 @@ def _summary_chat_id(raw: Optional[str], problems: list[str]) -> Optional[int]:
             f"{env}={raw!r} — не id чата, сводка за месяц и напоминания о платежах не придут",
             "укажи число, например 111111111 или -1001234567890"))
         return None
+
+
+def _card_payment_keys(raw: Optional[str], allowed: dict[int, str],
+                       problems: list[str]) -> dict[str, int]:
+    """
+    Card payment keys from CARD_PAYMENT_KEYS; each bad pair adds a problem line and is skipped.
+
+    Parameters
+    ----------
+    raw : str or None
+        «key:telegram_id» pairs, comma-separated.
+    allowed : dict[int, str]
+        Allowlist: a key must belong to an allowlisted person.
+    problems : list[str]
+        Setup problems; changed in place.
+
+    Returns
+    -------
+    dict[str, int]
+        Key -> Telegram id. The key values never appear in problem lines.
+    """
+    env = CARD_PAYMENT_KEYS_ENV
+    keys: dict[str, int] = {}
+    for n, pair in enumerate((raw or "").split(","), start=1):
+        if not pair.strip():
+            continue
+        key, _, uid = pair.strip().rpartition(":")
+        if not is_valid_webhook_secret(key) or len(key) < MIN_CARD_PAYMENT_KEY_LEN \
+                or not uid.strip().isdigit():
+            problems.append(problem(
+                f"{env}: пара №{n} задана неверно, оплаты картой с этим ключом не придут",
+                f"нужно «ключ:telegram_id», ключ от {MIN_CARD_PAYMENT_KEY_LEN} символов "
+                "(python -c \"import secrets; print(secrets.token_urlsafe(32))\")"))
+            continue
+        if int(uid) not in allowed:
+            problems.append(problem(
+                f"{env}: id {uid} из пары №{n} нет в ALLOWED_USERS, его оплаты картой не придут",
+                "добавь этот id в ALLOWED_USERS или исправь пару"))
+            continue
+        if key in keys:
+            problems.append(problem(
+                f"{env}: ключ из пары №{n} уже есть в другой паре, эта пара пропущена",
+                "дай каждому человеку свой ключ"))
+            continue
+        keys[key] = int(uid)
+    return keys
 
 
 def _summary_hour(raw: Optional[str], problems: list[str]) -> int:
@@ -417,6 +469,8 @@ def load(env: Mapping[str, str], open_sheets: OpenSheets = open_client) -> Confi
     cfg.reminder_hour = _reminder_hour(env.get(REMINDER_HOUR_ENV), problems)
     cfg.large_threshold, cfg.large_threshold_currency = _large_threshold(
         env.get(large_expense.THRESHOLD_ENV), problems)
+    cfg.card_payment_keys = _card_payment_keys(
+        env.get(CARD_PAYMENT_KEYS_ENV), cfg.allowed_users, problems)
     cfg.sheets = _open_sheets(env, open_sheets, problems)
     problems.extend(reload(cfg))
     return cfg
