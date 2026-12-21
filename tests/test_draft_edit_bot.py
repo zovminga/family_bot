@@ -197,3 +197,47 @@ def test_menu_command_or_expense_text_ends_currency_wait(ctx, text):
     assert run(bot.draft_amount_text(make_update(text), ctx)) is None
     assert bot.KEY_AMOUNT_EDIT not in ctx.user_data
     assert session.items[0]["currency"] == "дин"
+
+
+# --- 💬 Комментарий ---
+
+def _labels_of(grid):
+    return {label: cb for row in grid for label, cb, *_ in row}
+
+
+def test_comment_button_on_single_card_and_item_menu(ctx):
+    session = _open_draft(ctx)
+    assert _labels_of(draft.main_buttons(session))["💬 Комментарий"] == f"vx:{session.id}:com:0"
+    two = draft.add_draft(ctx.user_data, draft.DraftSession(items=[
+        dict(session.items[0]), dict(session.items[0])]))
+    assert _labels_of(draft.item_edit_buttons(two, 1))["💬 Комментарий"] == f"vx:{two.id}:com:1"
+
+
+def test_typed_comment_updates_the_card(ctx):
+    session = _open_draft(ctx)
+    query = _tap(ctx, session, "com:0")
+    assert "Напиши новый комментарий" in _card(query)[0]
+    with pytest.raises(ApplicationHandlerStop):
+        run(bot.draft_amount_text(make_update("  латте   на вынос "), ctx))
+    assert session.items[0]["comment"] == "латте на вынос"
+    assert "латте на вынос" in query.message.edits[-1][0]
+    assert bot.KEY_AMOUNT_EDIT not in ctx.user_data
+
+
+def test_dash_clears_the_comment_and_long_text_is_cut(ctx):
+    session = _open_draft(ctx)
+    _tap(ctx, session, "com:0")
+    with pytest.raises(ApplicationHandlerStop):
+        run(bot.draft_amount_text(make_update("-"), ctx))
+    assert session.items[0]["comment"] == ""
+    draft.set_comment(session, 0, "x" * 500)
+    assert len(session.items[0]["comment"]) == draft.MAX_COMMENT_LEN
+
+
+def test_command_or_menu_button_ends_the_comment_wait(ctx):
+    session = _open_draft(ctx)
+    for text in ("/start", nav.SHOW_STATS):
+        _tap(ctx, session, "com:0")
+        run(bot.draft_amount_text(make_update(text), ctx))  # passes on, no stop
+        assert session.items[0]["comment"] == "кофе"
+        assert bot.KEY_AMOUNT_EDIT not in ctx.user_data

@@ -276,6 +276,7 @@ class AmountEdit:
     index: int
     card: Message
     currency: bool = False  # waits for a Currency code or name, not an amount
+    comment: bool = False  # waits for a new comment («💬 Комментарий»)
 
 
 async def _apply_draft_outcome(query, outcome: draft.CallbackOutcome) -> None:
@@ -509,6 +510,9 @@ async def vx_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data[KEY_AMOUNT_EDIT] = AmountEdit(
             draft_id=session.id, index=outcome.await_currency, card=card,
             currency=True)
+    if outcome.await_comment is not None:
+        context.user_data[KEY_AMOUNT_EDIT] = AmountEdit(
+            draft_id=session.id, index=outcome.await_comment, card=card, comment=True)
 
 
 async def draft_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -525,6 +529,9 @@ async def draft_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return
     if edit.currency:
         await _draft_currency_text(update, context, edit)
+        return
+    if edit.comment:
+        await _draft_comment_text(update, context, edit)
         return
     text = (update.message.text or "").strip()
     session = draft.get_draft(context.user_data, edit.draft_id)
@@ -572,6 +579,28 @@ async def _draft_currency_text(update: Update, context: ContextTypes.DEFAULT_TYP
     card = await _show_step(edit.card, session, outcome)
     if not outcome.picked:
         context.user_data[KEY_AMOUNT_EDIT] = replace(edit, card=card)
+    raise ApplicationHandlerStop
+
+
+async def _draft_comment_text(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                              edit: AmountEdit) -> None:
+    """Typed comment after «💬 Комментарий» in a Draft card.
+
+    A command or a menu button means the User moved on: the wait ends and the
+    text goes to the conversation. Otherwise the answer is deleted (private
+    chat) and the card shows the new comment.
+    """
+    text = (update.message.text or "").strip()
+    session = draft.get_draft(context.user_data, edit.draft_id)
+    context.user_data.pop(KEY_AMOUNT_EDIT, None)
+    if (session is None or session.closed or not text or text.startswith("/")
+            or nav.is_menu_text(text)):
+        return
+    await live_card.drop_reply(update.message)
+    draft.set_comment(session, edit.index, text)
+    shown = draft.CallbackOutcome(text=draft.card_text(session),
+                                  buttons=draft.main_buttons(session))
+    await _show_step(edit.card, session, shown)
     raise ApplicationHandlerStop
 
 

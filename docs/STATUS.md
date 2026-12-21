@@ -17,6 +17,10 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 
 ## What works
 
+- Draft comment edit: «💬 Комментарий» on a one-item Draft card and in the item
+  edit of a multi-item card (voice, typed text, receipt, Card payment). The next
+  typed text becomes the comment; «-» clears it; a command or a menu button
+  ends the wait. Checked with unit tests only.
 - Receipt by fiscal QR (issues #90, #91; ADR 0001): a receipt photo goes through
   `receipt_qr.read_receipt`. zxing-cpp finds the fiscal QR (whole image, then
   enlarged tiles), the URL is parsed offline with the MD5 check, items come from

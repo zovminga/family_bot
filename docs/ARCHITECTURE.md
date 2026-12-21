@@ -266,7 +266,7 @@ the card into «Черновик отменён».
 **Draft card edits:** «✏️ Сумма» (`amt:<i>`) sets
 `user_data["draft_amount_edit"]`; the next text goes through
 `draft_expense.set_amount` (`amount_input.parse_amount_text`, same checks as the
-manual flow; a Currency typed with it replaces the item's). «👤 Кто» (`who:<i>`) lists the Allowlist Spender names;
+manual flow; a Currency typed with it replaces the item's). «💬 Комментарий» (`com:<i>`) sets the same key with `comment=True`; the next text replaces the item's comment (`draft_expense.set_comment`: spaces collapsed, «-» clears it, cut to `MAX_COMMENT_LEN`); a command or a menu button ends the wait and goes to the conversation. «👤 Кто» (`who:<i>`) lists the Allowlist Spender names;
 `setwho:<i>:<index>` carries the index (names may not fit 64 bytes; Drafts and
 the Allowlist both live until restart). «💱 Валюта» (`cur:<i>`) shows the
 User's Recent currencies, `cur:<i>:page:<n>` a page of all Currencies; both set
