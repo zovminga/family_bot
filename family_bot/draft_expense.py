@@ -29,6 +29,11 @@ from family_bot.sheets import SheetsClient
 KEY_DRAFTS = "drafts"
 
 CALLBACK_PREFIX = "vx:"
+COMMENT_BUTTON = "💬 Комментарий"
+# Typed instead of a comment: save the item without one.
+CLEAR_COMMENT = "-"
+# Same limit as receipt comments (photo_input.MAX_COMMENT_LEN).
+MAX_COMMENT_LEN = 200
 # Telegram rejects a keyboard whose callback_data exceeds 64 bytes.
 CALLBACK_DATA_MAX_BYTES = 64
 # Draft id length in random bytes (2 bytes = 4 hex chars).
@@ -112,6 +117,8 @@ class CallbackOutcome:
     saved: tuple[ExpenseRecord, ...] = ()
     # Item index whose new amount the User types next («✏️ Сумма»).
     await_amount: Optional[int] = None
+    # Item index whose new comment the User types next («💬 Комментарий»).
+    await_comment: Optional[int] = None
     # Item index whose Currency the User may type next («🌍 Другая», search).
     await_currency: Optional[int] = None
     # Stored value of a Currency the User just chose (goes to Recent currencies).
@@ -216,6 +223,7 @@ def main_buttons(session: DraftSession) -> ButtonGrid:
             ("💱 Валюта", _cb(session, "cur:0")),
         ])
         rows.append(_amount_who_row(session, 0))
+        rows.append(_comment_row(session, 0))
     else:
         for i, it in enumerate(items):
             rows.append([(
@@ -233,6 +241,10 @@ def _amount_who_row(session: DraftSession, i: int) -> list[look.Button]:
     ]
 
 
+def _comment_row(session: DraftSession, i: int) -> list[look.Button]:
+    return [(COMMENT_BUTTON, _cb(session, f"com:{i}"))]
+
+
 def item_edit_buttons(session: DraftSession, i: int) -> ButtonGrid:
     return [
         [
@@ -241,6 +253,7 @@ def item_edit_buttons(session: DraftSession, i: int) -> ButtonGrid:
             ("💱 Валюта", _cb(session, f"cur:{i}")),
         ],
         _amount_who_row(session, i),
+        _comment_row(session, i),
         [("⬅️ Назад", _cb(session, "menu"))],
     ]
 
@@ -358,6 +371,50 @@ def spender_buttons(session: DraftSession, i: int, spenders: Sequence[str]) -> B
     ]]
     rows.append([("⬅️ Назад", _cb(session, "menu"))])
     return rows
+
+
+def comment_step(session: DraftSession, i: int) -> CallbackOutcome:
+    """
+    The «💬 Комментарий» step of item i: card, prompt and «⬅️ Назад».
+
+    Parameters
+    ----------
+    session : DraftSession
+        Open Draft.
+    i : int
+        Item index whose comment the User types next.
+
+    Returns
+    -------
+    CallbackOutcome
+        Card text with the prompt, the back button, ``await_comment`` set.
+    """
+    target = f" для #{i + 1}" if len(session.items) > 1 else ""
+    return CallbackOutcome(
+        text=card_text(session) + f"\n\n💬 Напиши новый комментарий{target}. "
+        f"«{CLEAR_COMMENT}» — без комментария",
+        buttons=[_back_row(session)],
+        await_comment=i,
+    )
+
+
+def set_comment(session: DraftSession, i: int, text: str) -> None:
+    """
+    Replace the comment of item i with typed text.
+
+    Parameters
+    ----------
+    session : DraftSession
+        Open Draft; changed in place.
+    i : int
+        Item index.
+    text : str
+        Typed text; ``CLEAR_COMMENT`` clears the comment. Cut to ``MAX_COMMENT_LEN``.
+    """
+    text = " ".join(text.split())
+    if text == CLEAR_COMMENT:
+        text = ""
+    session.items[i]["comment"] = text[:MAX_COMMENT_LEN]
 
 
 def amount_prompt(session: DraftSession, i: int, error: str = "") -> str:
@@ -563,6 +620,8 @@ def apply_callback(
         return CallbackOutcome(buttons=date_buttons(session, i), markup_only=True)
     if action == "amt":
         return amount_step(session, i)
+    if action == "com":
+        return comment_step(session, i)
     if action == "who":
         return CallbackOutcome(
             buttons=spender_buttons(session, i, spenders), markup_only=True)
