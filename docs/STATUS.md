@@ -447,6 +447,8 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 - CI: GitHub Actions (`.github/workflows/ci.yml`) runs `pytest`, `ruff check`,
   `mypy` (library modules) and `pip-audit` on every pull request and push to
   `main`, installing with `uv sync --locked` on Python 3.12.
+  `pip-audit` ignores CVE-2026-137940 (Pillow `ImageMath`, not used here): remove
+  the exception when a fixed Pillow is out.
 - Statistics flow lives in `flows/stats.py` (issue #16): request state is one
   `StatQuery`, a new request never reuses the previous month or currency,
   `/start` drops it, and every exit returns to the main menu (R7, R8 fixed).
