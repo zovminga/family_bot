@@ -26,11 +26,13 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   enlarged tiles), the URL is parsed offline with the MD5 check, items come from
   suf.purs.gov.rs (official JSON → `/specifications` → `journal`), one Claude call
   sorts them by Category, Python sums. Not a sale → text, no Draft. No QR or no
-  items → Claude Vision as before. The receipt number goes to the new optional
+  items → Claude Vision as before. The QR link may have `:443` (Maxi prints it).
+  Failed site requests are repeated for up to `RETRY_BUDGET_SEC`; if that fails, the
+  card shows the receipt total from the QR. The receipt number goes to the new optional
   Data column `Receipt` («Чек»); a number already in Data gives «⚠️ Этот чек уже
   внесён <date>», saving allowed. New bot deps: `zxing-cpp`, `pillow`. Checked:
-  unit tests on synthetic QRs and a local run on one real Lidl receipt (close-up
-  decodes, whole-receipt photo does not). Not checked: Render (deps install and
+  unit tests on synthetic QRs and local runs on a real Lidl receipt (close-up
+  decodes, whole-receipt photo does not) and a Maxi e-receipt screenshot. Not checked: Render (deps install and
   requests to the tax site), a real save to the sheet.
 - Card payment (spec `docs/specs/2026-12-bank-push-draft.md`): an iOS 27
   Shortcuts automation on the bank app's notification POSTs

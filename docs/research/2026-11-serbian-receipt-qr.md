@@ -322,6 +322,16 @@ IP in Serbia. The receipt and its URL stay local. Below are only the findings.
   - So the bot needs the fiscal QR large in the frame. The hint to the person must ask for a
     close-up of the QR. Not checked: a photo sent as a file.
 
+## Second real receipt: a Maxi e-receipt screenshot
+
+- The QR link has the default port: `https://suf.purs.gov.rs:443/v/?vl=…`. The payload and MD5
+  follow the same layout. The site answers the same with and without the port.
+- The site had another bad period: `400` with an empty body or a read timeout for a valid link,
+  while the site root answered `200`. Minutes later the same request with the same headers got `200`.
+  When it worked, the bot's, curl's and the `requests` default User-Agent all got `200`, and so did
+  both site addresses. So the User-Agent is not the cause, and repeating the request is what helps.
+  An invalid link also gets `400` with an empty body.
+
 ## Sources
 
 Primary unless marked. All accessed 2026-11-19.
