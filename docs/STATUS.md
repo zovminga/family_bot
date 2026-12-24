@@ -26,11 +26,13 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
   enlarged tiles), the URL is parsed offline with the MD5 check, items come from
   suf.purs.gov.rs (official JSON → `/specifications` → `journal`), one Claude call
   sorts them by Category, Python sums. Not a sale → text, no Draft. No QR or no
-  items → Claude Vision as before. The receipt number goes to the new optional
+  items → Claude Vision as before. The QR link may have `:443` (Maxi prints it).
+  Failed site requests are repeated for up to `RETRY_BUDGET_SEC`; if that fails, the
+  card shows the receipt total from the QR. The receipt number goes to the new optional
   Data column `Receipt` («Чек»); a number already in Data gives «⚠️ Этот чек уже
   внесён <date>», saving allowed. New bot deps: `zxing-cpp`, `pillow`. Checked:
-  unit tests on synthetic QRs and a local run on one real Lidl receipt (close-up
-  decodes, whole-receipt photo does not). Not checked: Render (deps install and
+  unit tests on synthetic QRs and local runs on a real Lidl receipt (close-up
+  decodes, whole-receipt photo does not) and a Maxi e-receipt screenshot. Not checked: Render (deps install and
   requests to the tax site), a real save to the sheet.
 - Card payment (spec `docs/specs/2026-12-bank-push-draft.md`): an iOS 27
   Shortcuts automation on the bank app's notification POSTs
@@ -445,6 +447,8 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 - CI: GitHub Actions (`.github/workflows/ci.yml`) runs `pytest`, `ruff check`,
   `mypy` (library modules) and `pip-audit` on every pull request and push to
   `main`, installing with `uv sync --locked` on Python 3.12.
+  `pip-audit` ignores CVE-2026-137940 (Pillow `ImageMath`, not used here): remove
+  the exception when a fixed Pillow is out.
 - Statistics flow lives in `flows/stats.py` (issue #16): request state is one
   `StatQuery`, a new request never reuses the previous month or currency,
   `/start` drops it, and every exit returns to the main menu (R7, R8 fixed).

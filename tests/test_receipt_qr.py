@@ -47,6 +47,14 @@ def qr_jpeg(text: str, *, canvas: tuple[int, int] = (0, 0), scale: int = 4) -> b
     return out.getvalue()
 
 
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Pauses between attempts, recorded instead of slept."""
+    slept: list[float] = []
+    monkeypatch.setattr(rq, "time", SimpleNamespace(sleep=slept.append, monotonic=lambda: 0.0))
+    return slept
+
+
 # ---------- QR ----------
 
 def test_url_is_parsed_offline() -> None:
@@ -78,6 +86,16 @@ def test_qr_found_on_whole_photo_and_on_a_part() -> None:
     # Small QR in the corner of a big page: found only on an enlarged tile.
     small = qr_jpeg(url, canvas=(1400, 1800), scale=1)
     assert rq.find_qr_url(small) == url
+
+
+def test_qr_with_default_port_is_the_same_receipt() -> None:
+    url = make_url(1926.93)
+    with_port = url.replace(rq.SITE, rq.SITE + ":443")
+    assert rq.find_qr_url(qr_jpeg(with_port)) == with_port
+    inv, plain = rq.parse_url(with_port), rq.parse_url(url)
+    assert inv is not None and plain is not None
+    assert (inv.number, inv.total) == (plain.number, plain.total)
+    assert rq.parse_url(url.replace(rq.SITE, rq.SITE + ":444")) is None
 
 
 def test_no_qr_or_not_an_image() -> None:
@@ -167,10 +185,40 @@ def test_items_from_journal_when_specifications_fail() -> None:
     assert [i.total for i in items] == [200.0, 1000.5]
 
 
-def test_site_down_gives_no_items() -> None:
+def test_site_down_gives_no_items(pauses: list[float]) -> None:
     down = requests.ConnectionError("down")
     net = FakeNet(json_body=down, page=down, spec=down)
     assert rq.fetch_items(INVOICE, net.net) == ([], "")
+    assert pauses == list(rq.RETRY_PAUSES_SEC)
+
+
+def test_site_recovers_on_a_later_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    down = requests.HTTPError("400")
+    net = FakeNet(json_body=down, page=down)
+    slept: list[float] = []
+
+    def sleep(pause: float) -> None:
+        slept.append(pause)
+        if len(slept) == 2:
+            net.answers["json"] = {"invoiceRequest": {"items": [{"name": "A", "totalPrice": 5}]}}
+
+    monkeypatch.setattr(rq.time, "sleep", sleep)
+    assert rq.fetch_items(INVOICE, net.net) == ([rq.Item("A", 5.0)], "")
+    assert slept == list(rq.RETRY_PAUSES_SEC[:2])
+
+
+def test_no_new_attempt_after_the_budget(monkeypatch: pytest.MonkeyPatch,
+                                         pauses: list[float]) -> None:
+    ticks = iter([0.0, 20.0, 39.0])  # start, after attempt 1, after attempt 2
+    monkeypatch.setattr(rq.time, "monotonic", lambda: next(ticks))
+    down = requests.Timeout()
+    rq.fetch_items(INVOICE, FakeNet(json_body=down, page=down).net)
+    assert pauses == [rq.RETRY_PAUSES_SEC[0]]
+
+
+def test_answer_without_items_is_not_asked_again(pauses: list[float]) -> None:
+    net = FakeNet(json_body={"invoiceRequest": {}}, page="no token")
+    assert rq.fetch_items(INVOICE, net.net) == ([], "") and pauses == []
 
 
 # ---------- Category and the whole receipt ----------
@@ -300,6 +348,12 @@ def test_claude_failure_on_items_falls_back_to_photo(monkeypatch: pytest.MonkeyP
 
 def test_photo_path_hints_at_a_close_up_of_the_qr() -> None:
     assert rq.CLOSE_UP_HINT in read(b"no qr", FakeNet())["note"]
+
+
+def test_qr_without_items_shows_the_receipt_total() -> None:
+    down = requests.Timeout()
+    note = read(qr_jpeg(make_url(1200.5)), FakeNet(json_body=down, page=down))["note"]
+    assert "Итог чека: 1 200,5" in note and rq.CLOSE_UP_HINT not in note
 
 
 def test_prompt_has_item_amounts(claude: type[FakeAnthropic]) -> None:

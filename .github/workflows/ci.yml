@@ -36,4 +36,6 @@ jobs:
 
       - name: pip-audit
         if: ${{ !cancelled() }}
-        run: uv run pip-audit --local
+        # CVE-2026-137940: Pillow ImageMath, which the bot does not use. No fixed release yet,
+        # remove the exception once there is one.
+        run: uv run pip-audit --local --ignore-vuln CVE-2026-137940

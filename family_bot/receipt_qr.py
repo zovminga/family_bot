@@ -9,6 +9,7 @@
    receipt gets a text answer and no Draft.
 4. Items come from suf.purs.gov.rs: the official JSON (``invoiceRequest.items``),
    else the page token and ``POST /specifications``, else the ``journal`` text.
+   Failed requests are repeated for up to ``RETRY_BUDGET_SEC``.
 5. One text call to Claude gives each item a Category; Python sums per Category.
 6. No QR, a bad MD5 or no items from the site: ``photo_input.extract_receipt``
    reads the photo exactly as before.
@@ -27,6 +28,7 @@ import logging
 import os
 import re
 import struct
+import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -46,10 +48,16 @@ logger = logging.getLogger(__name__)
 
 SITE = "https://suf.purs.gov.rs"
 VERIFY_PREFIX = f"{SITE}/v/?vl="
+# Some POS print the default port in the QR: «https://suf.purs.gov.rs:443/v/?vl=…».
+VERIFY_URL_RE = re.compile(re.escape(SITE) + r"(?::443)?/v/\?vl=")
 SPECIFICATIONS_URL = f"{SITE}/specifications"
 # Neutral client name, no personal data.
 USER_AGENT = "Mozilla/5.0 (compatible; family-bot receipt reader)"
 TIMEOUT_SEC = 10
+# The site at times answers 400 or nothing to a valid URL, whatever the headers, then recovers.
+RETRY_PAUSES_SEC = (2, 4, 8, 12)
+# No new attempt starts later than this after the first one.
+RETRY_BUDGET_SEC = 40
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 CHUNK_BYTES = 64 * 1024
 RECEIPT_CURRENCY = "дин"
@@ -82,6 +90,8 @@ NOT_A_SALE = ("🧾 Это не обычный чек продажи (возвр
 TOTAL_MISMATCH = "⚠️ Сумма позиций {items} не равна итогу чека {total}"
 CLOSE_UP_HINT = ("💡 Сербский чек точнее по QR: сфотографируй большой QR внизу чека крупно, "
                  "чтобы он занял почти весь кадр.")
+NO_ITEMS_BY_QR = ("⚠️ QR прочитан, но позиции по нему получить не удалось. Итог чека: {total}. "
+                  "Сверь сумму или пришли фото еще раз позже.")
 ALREADY_ENTERED = "⚠️ Этот чек уже внесён {date}"
 # Card quote suffix by where the items came from.
 SOURCE_LABELS = {"qr": "по QR", "photo": "по фото"}
@@ -147,7 +157,7 @@ DEFAULT_NET = Net(get=_get, post=_post)
 
 def _decode(image: Image.Image) -> Optional[str]:
     for result in zxingcpp.read_barcodes(image):
-        if result.text.startswith(VERIFY_PREFIX):
+        if VERIFY_URL_RE.match(result.text):
             return result.text
     return None
 
@@ -208,10 +218,11 @@ def parse_url(url: str) -> Optional[Invoice]:
     Optional[Invoice]
         None when the URL is not a verification URL, is cut, or its MD5 does not match.
     """
-    if not url.startswith(VERIFY_PREFIX):
+    prefix = VERIFY_URL_RE.match(url)
+    if prefix is None:
         return None
     # unquote, not parse_qs: a «+» left unencoded by a POS is Base64, not a space.
-    value = unquote(url[len(VERIFY_PREFIX):].split("&", 1)[0])
+    value = unquote(url[prefix.end():].split("&", 1)[0])
     if not value:
         return None
     try:
@@ -302,9 +313,9 @@ def _items_from(rows: object, total_key: str) -> list[Item]:
     return items
 
 
-def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
+def _fetch_once(invoice: Invoice, net: Net) -> tuple[list[Item], str, bool]:
     """
-    Items and shop name from the tax site.
+    One attempt to get the items and shop name from the tax site.
 
     Official JSON first (one request, also has the shop name), then the page
     token and ``POST /specifications``, then the JSON ``journal`` text.
@@ -318,10 +329,11 @@ def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
 
     Returns
     -------
-    tuple[list[Item], str]
-        Items (empty when every source failed) and the business name ("" if unknown).
+    tuple[list[Item], str, bool]
+        Items (empty when every source failed), the business name ("" if unknown) and
+        whether a request failed, so another attempt makes sense.
     """
-    merchant, journal = "", ""
+    merchant, journal, failed = "", "", False
     try:
         data = json.loads(net.get(invoice.url, {"Accept": "application/json"}))
         request = data.get("invoiceRequest") or {}
@@ -329,9 +341,10 @@ def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
         journal = str(data.get("journal") or "")
         items = _items_from(request.get("items"), "totalPrice")
         if items:
-            return items, merchant
+            return items, merchant, False
     except (requests.RequestException, ValueError, AttributeError) as e:
         logger.warning("Receipt JSON failed: %s", type(e).__name__)
+        failed = True
     try:
         page = net.get(invoice.url, {"Accept": "text/html"}).decode("utf-8", "replace")
         token = TOKEN_RE.search(page)
@@ -341,10 +354,37 @@ def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
                 {"invoiceNumber": invoice.number, "token": token.group(1)}, {}))
             items = _items_from(data.get("items") if data.get("success") else [], "total")
             if items:
-                return items, merchant
+                return items, merchant, False
     except (requests.RequestException, ValueError, AttributeError) as e:
         logger.warning("Receipt specifications failed: %s", type(e).__name__)
-    return items_from_journal(journal), merchant
+        failed = True
+    return items_from_journal(journal), merchant, failed
+
+
+def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
+    """
+    Items and shop name from the tax site, asked again while its requests fail.
+
+    Parameters
+    ----------
+    invoice : Invoice
+        Parsed QR.
+    net : Net
+        Network access.
+
+    Returns
+    -------
+    tuple[list[Item], str]
+        Items (empty when every attempt failed) and the business name ("" if unknown).
+    """
+    started = time.monotonic()
+    items, merchant, failed = _fetch_once(invoice, net)
+    for pause in RETRY_PAUSES_SEC:
+        if items or not failed or time.monotonic() - started + pause > RETRY_BUDGET_SEC:
+            break
+        time.sleep(pause)
+        items, merchant, failed = _fetch_once(invoice, net)
+    return items, merchant
 
 
 # ---------- Category ----------
@@ -516,5 +556,7 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
                     "source": "qr", "receipt": invoice.number, "total": invoice.total}
     result = vision(image_bytes, media_type, categories, currencies, today, who,
                     default_currency)
-    note = "\n".join(n for n in (result.get("note", ""), CLOSE_UP_HINT) if n)
+    hint = CLOSE_UP_HINT if invoice is None else NO_ITEMS_BY_QR.format(
+        total=format_amount(invoice.total, RECEIPT_CURRENCY))
+    note = "\n".join(n for n in (result.get("note", ""), hint) if n)
     return {**result, "note": note, "source": "photo", "receipt": "", "total": None}
