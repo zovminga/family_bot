@@ -155,7 +155,7 @@ def _spoken_currencies(currencies: list[str]) -> str:
 
 
 def _build_prompt(transcript: str, categories: list[str], currencies: list[str],
-                  today: str, who: str, default_currency: str) -> str:
+                  today: str, who: str, default_currency: str, hints: str = "") -> str:
     cats = "\n".join(f"- {c}" for c in categories)
     curs = ", ".join(currencies)
     return (
@@ -165,7 +165,7 @@ def _build_prompt(transcript: str, categories: list[str], currencies: list[str],
         f"Допустимые КАТЕГОРИИ (выбери ровно одну для каждой траты):\n{cats}\n\n"
         f"Допустимые ВАЛЮТЫ (символы): {curs}. Валюта по умолчанию, если не "
         f"названа: {default_currency}.\n\n"
-        + _merchant_hints_block() +
+        + _merchant_hints_block() + hints +
         "Правила:\n"
         "- Числа могут быть словами («сто», «двести пятьдесят») — переведи в число.\n"
         f"- Слова валют: {_spoken_currencies(currencies)}. Если валюта не названа — "
@@ -227,18 +227,21 @@ def _snap_amount(value) -> Optional[float]:
 def extract_expenses(transcript: str, categories: list[str], currencies: list[str],
                      today: str, who: str,
                      default_currency: str,
-                     model: str = DEFAULT_LLM_MODEL) -> dict:
+                     model: str = DEFAULT_LLM_MODEL,
+                     hints: str = "") -> dict:
     """Turn a transcript into {'expenses': [...], 'note': str} via Claude.
 
     Each expense is snapped to the allowed categories/currencies and a valid
-    date. Items without an amount above zero are dropped (and flagged in 'note').
+    date. ``hints`` is the ``category_memory.Memory.hints`` block for the prompt.
+    Items without an amount above zero are dropped (and flagged in 'note').
     Requires ANTHROPIC_API_KEY in the environment.
     """
     if not os.getenv("ANTHROPIC_API_KEY"):
         raise RuntimeError("ANTHROPIC_API_KEY is not set — cannot parse the expense.")
 
     client = llm.client()
-    prompt = _build_prompt(transcript, categories, currencies, today, who, default_currency)
+    prompt = _build_prompt(transcript, categories, currencies, today, who, default_currency,
+                           hints)
     resp = client.messages.create(
         model=model,
         max_tokens=1024,

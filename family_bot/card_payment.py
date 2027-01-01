@@ -12,7 +12,6 @@ One charge often comes as two notifications (Raiffeisen sends two), so
 from __future__ import annotations
 
 import os
-from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -24,10 +23,6 @@ from family_bot.sheet_data import Row
 # Two reports of one charge arrive seconds apart; two real charges of the same
 # amount within this window are rare and merge too.
 REPEAT_WINDOW = timedelta(minutes=10)
-# A past comment shorter than this is too likely to occur in any notification by chance.
-MIN_MERCHANT_LEN = 3
-# Past comments found in the notification that go into the prompt as examples.
-MAX_EXAMPLES = 5
 # The JSON reply is one short object.
 MAX_TOKENS = 256
 # Shown on the card when Data already has the same amount on the same day.
@@ -46,42 +41,9 @@ class Charge:
     category: str
 
 
-def past_categories(rows: list[Row], text: str) -> list[tuple[str, str]]:
-    """
-    Past comments that occur in the notification, each with its usual Category.
-
-    Parameters
-    ----------
-    rows : list[Row]
-        Data rows.
-    text : str
-        Notification text.
-
-    Returns
-    -------
-    list[tuple[str, str]]
-        (comment, most frequent Category for it), most used comments first,
-        at most ``MAX_EXAMPLES``.
-    """
-    low = text.casefold()
-    spelling: dict[str, str] = {}  # casefolded comment -> first spelling seen
-    seen: dict[str, Counter] = {}
-    for r in rows:
-        comment = r.comment.strip()
-        key = comment.casefold()
-        if len(comment) >= MIN_MERCHANT_LEN and key in low:
-            spelling.setdefault(key, comment)
-            seen.setdefault(key, Counter())[r.category] += 1
-    ranked = sorted(seen.items(), key=lambda kv: -sum(kv[1].values()))
-    return [(spelling[k], counts.most_common(1)[0][0]) for k, counts in ranked[:MAX_EXAMPLES]]
-
-
 def _prompt(text: str, categories: list[str], currencies: list[str],
-            default_currency: str, examples: list[tuple[str, str]]) -> str:
+            default_currency: str, hints: str) -> str:
     cats = "\n".join(f"- {c}" for c in categories)
-    past = "".join(f"- «{c}» → категория «{cat}»\n" for c, cat in examples)
-    past_block = ("Так эта семья раньше записывала траты у похожих продавцов:\n"
-                  f"{past}\n") if past else ""
     return (
         "Ты разбираешь текст уведомления банковского приложения (часто на сербском). "
         "Верни СТРОГО JSON.\n\n"
@@ -90,7 +52,7 @@ def _prompt(text: str, categories: list[str], currencies: list[str],
         f"Допустимые КАТЕГОРИИ (ровно одна):\n{cats}\n\n"
         f"Допустимые ВАЛЮТЫ: {', '.join(currencies)}. RSD — это «дин». "
         f"Если валюта не видна — {default_currency}.\n\n"
-        + voice_input._merchant_hints_block() + past_block +
+        + voice_input._merchant_hints_block() + hints +
         "Правила:\n"
         "- amount: сумма списания числом. «4.700,00» и «4700.00» — это 4700. "
         "Остаток на счёте (Raspoloživo, raspolozivo) — НЕ сумма.\n"
@@ -105,7 +67,7 @@ def _prompt(text: str, categories: list[str], currencies: list[str],
 
 
 def read_charge(text: str, *, categories: list[str], currencies: list[str],
-                default_currency: str, examples: list[tuple[str, str]],
+                default_currency: str, hints: str = "",
                 model: str = voice_input.DEFAULT_LLM_MODEL) -> Optional[Charge]:
     """
     Ask Claude whether the notification is a charge and read its fields.
@@ -118,8 +80,8 @@ def read_charge(text: str, *, categories: list[str], currencies: list[str],
         Allowed values the answer is snapped to.
     default_currency : str
         Currency when the text names none Claude can match.
-    examples : list[tuple[str, str]]
-        ``past_categories`` result.
+    hints : str
+        ``category_memory.Memory.hints`` block for the prompt.
     model : str
         Claude model id.
 
@@ -138,7 +100,7 @@ def read_charge(text: str, *, categories: list[str], currencies: list[str],
     resp = llm.client().messages.create(
         model=model, max_tokens=MAX_TOKENS,
         messages=[{"role": "user", "content": _prompt(
-            text, categories, currencies, default_currency, examples)}])
+            text, categories, currencies, default_currency, hints)}])
     parsed = llm.extract_json_object(llm.reply_text(resp))
     if parsed.get("charge") is not True:
         return None

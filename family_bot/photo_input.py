@@ -65,7 +65,7 @@ def _normalize_media_type(media_type: Optional[str]) -> str:
 
 
 def _build_prompt(categories: list[str], currencies: list[str],
-                  today: str, who: str, default_currency: str) -> str:
+                  today: str, who: str, default_currency: str, hints: str = "") -> str:
     cats = "\n".join(f"- {c}" for c in categories)
     curs = ", ".join(currencies)
     codes = ", ".join(f"{c.code}→{c.symbol}" for c in currency.registered(currencies))
@@ -75,6 +75,7 @@ def _build_prompt(categories: list[str], currencies: list[str],
         f"Допустимые КАТЕГОРИИ (для каждой позиции выбери ровно одну из списка):\n{cats}\n\n"
         f"Допустимые ВАЛЮТЫ (символы): {curs}. Валюта по умолчанию, если на чеке "
         f"не понять: {default_currency}.\n\n"
+        + hints +
         "Правила:\n"
         "- Извлеки КАЖДУЮ товарную позицию: короткое человеческое название и её "
         "итоговую стоимость (уже с учётом количества, т.е. цена×кол-во).\n"
@@ -117,7 +118,7 @@ def _group_by_bucket(items: list[dict]) -> list[dict]:
     for it in items:
         bucket = (it.get("group") or "").strip() or it["category"]
         if bucket not in groups:
-            groups[bucket] = {"amount": 0.0, "names": [], "cats": Counter()}
+            groups[bucket] = {"amount": 0.0, "names": [], "cats": Counter(), "unnamed": 0}
             order.append(bucket)
         g = groups[bucket]
         g["amount"] += it["amount"]
@@ -125,6 +126,8 @@ def _group_by_bucket(items: list[dict]) -> list[dict]:
         name = (it.get("name") or "").strip()
         if name:
             g["names"].append(name)
+        else:
+            g["unnamed"] += 1
 
     expenses: list[dict] = []
     for bucket in order:
@@ -138,6 +141,7 @@ def _group_by_bucket(items: list[dict]) -> list[dict]:
             "comment": comment,
             "amount": round(g["amount"], 2),
             "category": category,
+            "products": len(set(g["names"])) + g["unnamed"],
         })
     return expenses
 
@@ -146,10 +150,12 @@ def extract_receipt(image_bytes: bytes, media_type: Optional[str],
                     categories: list[str], currencies: list[str],
                     today: str, who: str,
                     default_currency: str,
-                    model: str = DEFAULT_LLM_MODEL) -> dict:
+                    model: str = DEFAULT_LLM_MODEL,
+                    hints: str = "") -> dict:
     """Read a receipt photo and return grouped expenses.
 
-    Returns {'expenses': [{comment, amount, currency, date, category}, ...],
+    ``hints`` is the ``category_memory.Memory.hints`` block for the prompt.
+    Returns {'expenses': [{comment, amount, currency, date, category, products}, ...],
              'merchant': str, 'note': str}. Each expense is one semantic bucket
              (e.g. groceries / alcohol / sweets); amounts are summed in Python.
     Requires ANTHROPIC_API_KEY in the environment.
@@ -158,7 +164,7 @@ def extract_receipt(image_bytes: bytes, media_type: Optional[str],
         raise RuntimeError("ANTHROPIC_API_KEY is not set — cannot read the receipt.")
 
     client = llm.client()
-    prompt = _build_prompt(categories, currencies, today, who, default_currency)
+    prompt = _build_prompt(categories, currencies, today, who, default_currency, hints)
     b64 = base64.standard_b64encode(image_bytes).decode("ascii")
     resp = client.messages.create(
         model=model,

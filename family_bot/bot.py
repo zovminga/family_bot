@@ -3,6 +3,7 @@ import os
 import json
 import asyncio
 import logging
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from typing import Optional
 
@@ -17,6 +18,7 @@ from telegram.ext import (
 
 from family_bot import auth
 from family_bot import card_payment_bot
+from family_bot import category_memory
 from family_bot import clock
 from family_bot import config
 from family_bot import currency_picker as picker
@@ -229,6 +231,19 @@ def load_expense_rows(sheets: SheetsClient) -> list[Row]:
     return parse_rows(all_values[0], all_values[1:])
 
 
+def load_memory(settings: config.Config) -> category_memory.Memory:
+    """Past Expenses and Corrections as Category hints; what cannot be read is left out."""
+    if settings.sheets is None:
+        return category_memory.Memory()
+    try:
+        rows = load_expense_rows(settings.sheets)
+    except Exception as e:  # noqa: BLE001 - hints are optional, the expense is not
+        errors.log_exception("History read", e)
+        rows = []
+    return category_memory.Memory(
+        rows, category_memory.read_corrections(settings.sheets), settings.categories)
+
+
 def load_reminder_inputs(settings: config.Config) -> tuple[list[dict], list[Row]]:
     """Presets and Data rows for the Payment reminder, read fresh from the sheet."""
     presets = regular.load_presets(settings.sheets, settings.default_currency)
@@ -246,6 +261,38 @@ STATS = flow_stats.StatsFlow(
     get_rate=fx.rate,
 )
 
+VOICE = filters.VOICE | filters.AUDIO
+CARD_NOT_UPDATED = "❌ Не смог обновить карточку. Проверь на ней комментарий"
+NO_COMMENT_HEARD = "❌ Не разобрал голосовое. Запиши ещё раз или напиши текстом"
+
+
+async def _hear(update: Update, context: ContextTypes.DEFAULT_TYPE) -> tuple[str, str]:
+    """Download and transcribe the voice message: (transcript, "") or ("", error text)."""
+    msg = update.effective_message
+    voice = msg.voice or msg.audio
+    try:
+        tg_file = await context.bot.get_file(voice.file_id)
+        buf = await tg_file.download_as_bytearray()
+    except Exception as e:  # noqa: BLE001 - report to user
+        errors.log_exception("Voice download", e)
+        return "", "❌ Не смог скачать голосовое. Отправь его ещё раз"
+    # STT is blocking (CPU) — keep the event loop free.
+    try:
+        transcript = await asyncio.to_thread(vx.transcribe, bytes(buf))
+    except Exception as e:  # noqa: BLE001
+        errors.log_exception("Voice transcribe", e)
+        return "", errors.NOT_PARSED
+    if not transcript:
+        return "", "🤔 Не расслышал. Запиши ещё раз, чуть чётче."
+    return transcript, ""
+
+
+async def hear_comment(update: Update, context: ContextTypes.DEFAULT_TYPE) -> tuple[str, str]:
+    """``_hear`` for a comment step: the error does not send the User to manual input."""
+    transcript, error = await _hear(update, context)
+    return transcript, NO_COMMENT_HEARD if error == errors.NOT_PARSED else error
+
+
 # Manual add-expense conversation; sources read per request like STATS.
 MANUAL = flow_manual.ManualFlow(
     categories=lambda context: cfg(context).categories,
@@ -256,6 +303,7 @@ MANUAL = flow_manual.ManualFlow(
     large_threshold=lambda context: cfg(context).large_threshold,
     threshold_currency=lambda context: cfg(context).large_threshold_currency,
     get_rate=lambda src, dst: fx.rate(src, dst),
+    hear=hear_comment,
 )
 
 
@@ -264,8 +312,7 @@ MANUAL = flow_manual.ManualFlow(
 # draft_expense. Handlers here are thin Telegram adapters. Edit steps run on
 # the card as a live card (live_card): it moves to the bottom when buried, the
 # person's typed answers and the voice message are deleted, a receipt photo stays.
-# user_data key: AmountEdit while the User types a new amount («✏️ Сумма»).
-KEY_AMOUNT_EDIT = "draft_amount_edit"
+KEY_AMOUNT_EDIT = draft.KEY_AMOUNT_EDIT
 
 
 @dataclass(frozen=True)
@@ -331,10 +378,10 @@ async def text_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     today = clock.now().strftime(DATE_FMT)
     settings = cfg(context)
     try:
-        session = await asyncio.to_thread(
-            text_input.draft_from_text, text, categories=settings.categories,
-            currencies=settings.currencies,
-            today=today, who=who, default_currency=settings.default_currency)
+        session = await asyncio.to_thread(lambda: text_input.draft_from_text(
+            text, categories=settings.categories, currencies=settings.currencies,
+            today=today, who=who, default_currency=settings.default_currency,
+            hints=load_memory(settings).hints([text])))
     except Exception as e:  # noqa: BLE001
         errors.log_exception("Text extract", e)
         await status.edit_text(errors.NOT_PARSED)
@@ -352,32 +399,18 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     who, _ = get_user_info(update, context)
     status = await msg.reply_text("🎧 Распознаю…")
 
-    voice = msg.voice or msg.audio
-    try:
-        tg_file = await context.bot.get_file(voice.file_id)
-        buf = await tg_file.download_as_bytearray()
-    except Exception as e:  # noqa: BLE001 - report to user
-        errors.log_exception("Voice download", e)
-        await status.edit_text("❌ Не смог скачать голосовое. Отправь его ещё раз")
-        return
-
-    # STT + LLM parsing are blocking (CPU + network) — keep the event loop free.
-    try:
-        transcript = await asyncio.to_thread(vx.transcribe, bytes(buf))
-    except Exception as e:  # noqa: BLE001
-        errors.log_exception("Voice transcribe", e)
-        await status.edit_text(errors.NOT_PARSED)
-        return
-    if not transcript:
-        await status.edit_text("🤔 Не расслышал. Запиши ещё раз, чуть чётче.")
+    transcript, error = await _hear(update, context)
+    if error:
+        await status.edit_text(error)
         return
 
     today = clock.now().strftime(DATE_FMT)
     settings = cfg(context)
     try:
-        result = await asyncio.to_thread(
-            vx.extract_expenses, transcript, settings.categories, settings.currencies,
-            today, who, settings.default_currency)
+        result = await asyncio.to_thread(lambda: vx.extract_expenses(
+            transcript, settings.categories, settings.currencies,
+            today, who, settings.default_currency,
+            hints=load_memory(settings).hints([transcript])))
     except Exception as e:  # noqa: BLE001
         errors.log_exception("Voice extract", e)
         await status.edit_text(f"{look.quote(transcript)}\n{errors.NOT_PARSED}")
@@ -429,10 +462,10 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     settings = cfg(context)
     try:
         # Fiscal QR first; no QR or no answer from the tax site → Claude Vision.
-        result = await asyncio.to_thread(
-            receipt_qr.read_receipt, bytes(buf), media_type, settings.categories,
+        result = await asyncio.to_thread(lambda: receipt_qr.read_receipt(
+            bytes(buf), media_type, settings.categories,
             settings.currencies, today, who, settings.default_currency,
-            vision=px.extract_receipt)
+            vision=px.extract_receipt, memory=load_memory(settings)))
     except Exception as e:  # noqa: BLE001
         errors.log_exception("Receipt extract", e)
         await status.edit_text(errors.NOT_PARSED)
@@ -497,10 +530,15 @@ async def vx_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     outcome = await asyncio.to_thread(apply)
     if session.closed:
         # Saved or cancelled: the card turns into its result line where it is.
-        if outcome.saved:
+        was_saved = bool(outcome.saved)
+        if was_saved:
             buttons = undo.remember(context.user_data, list(outcome.saved), clock.now())
             outcome = draft.CallbackOutcome(text=outcome.text, buttons=buttons)
-        await _apply_draft_outcome(query, outcome)
+        try:
+            await _apply_draft_outcome(query, outcome)
+        finally:  # the Expense is in Data even if Telegram did not update the card
+            if was_saved:
+                await _save_corrections(session, settings)
         return
     card = await _show_step(query.message, session, outcome)
     if outcome.await_amount is not None:
@@ -513,6 +551,15 @@ async def vx_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if outcome.await_comment is not None:
         context.user_data[KEY_AMOUNT_EDIT] = AmountEdit(
             draft_id=session.id, index=outcome.await_comment, card=card, comment=True)
+
+
+async def _save_corrections(session: draft.DraftSession, settings: config.Config) -> None:
+    """Keep the Categories changed on the card that was just saved."""
+    today = clock.now().strftime(DATE_FMT)
+    found = [category_memory.correction_of(it, merchant=session.merchant, today=today)
+             for it in session.items]
+    await asyncio.to_thread(category_memory.save_corrections, settings.sheets,
+                            [c for c in found if c is not None])
 
 
 async def draft_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -604,7 +651,48 @@ async def _draft_comment_text(update: Update, context: ContextTypes.DEFAULT_TYPE
     raise ApplicationHandlerStop
 
 
+async def draft_comment_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Voice after «💬 Комментарий» in a Draft card: its transcript is the new comment.
+
+    Any other voice passes on to ``voice_handler`` (a new Draft). A voice that
+    was not understood shows the reason on the card and keeps the wait. A
+    Telegram failure must not pass the voice on: it would become a new Expense.
+    """
+    edit = context.user_data.get(KEY_AMOUNT_EDIT)
+    if not isinstance(edit, AmountEdit) or not edit.comment:
+        return
+    session = draft.get_draft(context.user_data, edit.draft_id)
+    if session is None or session.closed:
+        context.user_data.pop(KEY_AMOUNT_EDIT, None)
+        return
+    try:
+        await _voice_to_comment(update, context, edit, session)
+    except TelegramError as e:
+        errors.log_exception("Voice comment card", e)
+        with suppress(TelegramError):
+            await update.effective_message.reply_text(CARD_NOT_UPDATED)
+    raise ApplicationHandlerStop
+
+
+async def _voice_to_comment(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                            edit: AmountEdit, session: draft.DraftSession) -> None:
+    """Transcribe the voice and show the new comment, or the reason, on the Draft card."""
+    card = await _show_step(edit.card, session, draft.CallbackOutcome(
+        text=f"{draft.card_text(session)}\n\n{flow_manual.LISTENING}"))
+    comment, error = await hear_comment(update, context)
+    await live_card.drop_reply(update.effective_message)
+    if error:
+        card = await _show_step(card, session, draft.comment_step(session, edit.index, error))
+        context.user_data[KEY_AMOUNT_EDIT] = replace(edit, card=card)
+        return
+    context.user_data.pop(KEY_AMOUNT_EDIT, None)
+    draft.set_comment(session, edit.index, comment)
+    await _show_step(card, session, draft.CallbackOutcome(
+        text=draft.card_text(session), buttons=draft.main_buttons(session)))
+
+
 DRAFT_AMOUNT_TEXT = MessageHandler(filters.TEXT, draft_amount_text)
+DRAFT_COMMENT_VOICE = MessageHandler(VOICE, draft_comment_voice)
 
 
 async def undo_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -790,12 +878,13 @@ def build_application(bot_token: str) -> Application:
            .concurrent_updates(PerUserUpdateProcessor()).build())
 
     # Run before every other handler: drop edits (group -3), then the allowlist
-    # (group -2), then an amount answering a Payment reminder prompt or a typed
-    # amount for a Draft card (group -1, first match wins).
+    # (group -2), then an amount answering a Payment reminder prompt, a typed
+    # amount or a voice comment for a Draft card (group -1, first match wins).
     app.add_handler(EDITED_MESSAGES, group=-3)
     app.add_handler(TypeHandler(Update, enforce_allowlist), group=-2)
     app.add_handler(reminder_bot.AMOUNT_REPLY, group=-1)
     app.add_handler(DRAFT_AMOUNT_TEXT, group=-1)
+    app.add_handler(DRAFT_COMMENT_VOICE, group=-1)
 
     # Entry points serve a User with no conversation state: memory is wiped on
     # every deploy, so menu and home buttons must work without /start. No
@@ -823,9 +912,9 @@ def build_application(bot_token: str) -> Application:
         allow_reentry=False,
     )
 
-    # Voice- and photo-driven expense entry work from any state, so register them
-    # before the conversation handler (same group, earlier match wins).
-    app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, voice_handler))
+    # Receipt photos work from any state, so they are registered before the
+    # conversation handler (same group, earlier match wins). Voice goes after it:
+    # the comment step of manual input takes a voice itself.
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, photo_handler))
     app.add_handler(CallbackQueryHandler(vx_callback, pattern="^vx:"))
     app.add_handler(CallbackQueryHandler(undo_callback, pattern=f"^{undo.CALLBACK_PREFIX}"))
@@ -833,6 +922,7 @@ def build_application(bot_token: str) -> Application:
                                          pattern=f"^{reminder.CALLBACK_PREFIX}"))
 
     app.add_handler(conv)
+    app.add_handler(MessageHandler(VOICE, voice_handler))
     app.add_handler(CommandHandler("dashboard", dashboard_cmd))
     app.add_handler(CommandHandler("build_dashboard", dashboard_job.build_now))
     app.add_handler(CommandHandler("payment_reminder", reminder_bot.send_now))

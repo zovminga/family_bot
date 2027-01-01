@@ -123,7 +123,7 @@ identity for programs. It has its own email and a JSON key file.
     python scripts/bootstrap_sheet.py
     ```
 
-    This adds `Data`, `Config`, `Regular_expenses`, `Meta` and `Users` with defaults
+    This adds `Data`, `Config`, `Regular_expenses`, `Meta`, `Users` and `Corrections` with defaults
     (these worksheet names are fixed in the code; do not rename them).
     Safe to run again — it will not wipe existing rows.
     To check the connection only: `python scripts/test_google_sheets.py`.

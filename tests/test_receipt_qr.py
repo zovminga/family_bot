@@ -248,8 +248,8 @@ def claude(monkeypatch: pytest.MonkeyPatch) -> type[FakeAnthropic]:
 def test_group_by_category_sums_in_python_and_counts_repeats() -> None:
     items = [rq.Item("Chips", 100.0), rq.Item("Soap", 50.0), rq.Item("Chips", 100.0)]
     assert rq.group_by_category(items, ["Food", "Home", "Food"]) == [
-        {"comment": "Chips ×2", "amount": 200.0, "category": "Food"},
-        {"comment": "Soap", "amount": 50.0, "category": "Home"}]
+        {"comment": "Chips ×2", "amount": 200.0, "category": "Food", "products": 1},
+        {"comment": "Soap", "amount": 50.0, "category": "Home", "products": 1}]
 
 
 def test_categorize_snaps_and_fills_missing(claude: type[FakeAnthropic]) -> None:
@@ -260,7 +260,7 @@ def test_categorize_snaps_and_fills_missing(claude: type[FakeAnthropic]) -> None
 
 
 def vision_stub(calls: list) -> Any:
-    def vision(*args: Any) -> dict:
+    def vision(*args: Any, **kw: Any) -> dict:
         calls.append(args)
         return {"expenses": [{"comment": "x", "amount": 1.0, "category": "Food",
                               "currency": "дин", "date": "01.01.2026"}],
@@ -282,9 +282,9 @@ def test_receipt_by_qr(claude: type[FakeAnthropic]) -> None:
     assert result["source"] == "qr" and result["merchant"] == "TEST SHOP"
     assert result["receipt"] == "TESTREQ1-TESTSIG1-4242" and result["note"] == ""
     assert result["expenses"] == [
-        {"comment": "Bread", "amount": 1000.0, "category": "Food", "currency": "дин",
+        {"comment": "Bread", "amount": 1000.0, "category": "Food", "products": 1, "currency": "дин",
          "date": "12.12.2026", "receipt": "TESTREQ1-TESTSIG1-4242"},
-        {"comment": "Soap", "amount": 200.5, "category": "Home", "currency": "дин",
+        {"comment": "Soap", "amount": 200.5, "category": "Home", "products": 1, "currency": "дин",
          "date": "12.12.2026", "receipt": "TESTREQ1-TESTSIG1-4242"}]
 
 

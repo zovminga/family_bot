@@ -14,6 +14,7 @@ from telegram.ext import Application
 
 from family_bot import auth
 from family_bot import card_payment as cp
+from family_bot import category_memory
 from family_bot import clock
 from family_bot import config
 from family_bot import draft_expense as draft
@@ -57,17 +58,19 @@ async def handle(application: Application, user_id: int, text: str,
     text : str
         Notification title and body.
     load_rows : LoadRows
-        Reads Data rows for past Categories and the same-amount warning.
+        Reads Data rows for Category hints and the same-amount warning.
     """
     settings: config.Config = application.bot_data[config.KEY]
     if settings.sheets is None or not text_input.looks_like_expense(text):
         return
     try:
         rows = await asyncio.to_thread(load_rows, settings.sheets)
-        charge = await asyncio.to_thread(
-            cp.read_charge, text, categories=settings.categories,
-            currencies=settings.currencies, default_currency=settings.default_currency,
-            examples=cp.past_categories(rows, text))
+        corrections = await asyncio.to_thread(
+            category_memory.read_corrections, settings.sheets)
+        charge = await asyncio.to_thread(lambda: cp.read_charge(
+            text, categories=settings.categories, currencies=settings.currencies,
+            default_currency=settings.default_currency,
+            hints=category_memory.Memory(rows, corrections, settings.categories).hints([text])))
     except Exception as e:  # noqa: BLE001 - a failed notification must not stop the bot
         errors.log_exception("Card payment", e)
         return
@@ -80,7 +83,7 @@ async def handle(application: Application, user_id: int, text: str,
     item = cp.draft_item(charge, today=now.strftime(DATE_FMT))
     item["who"] = auth.spender_name(user_id, str(user_id), settings.allowed_users)
     same = cp.same_in_data(rows, charge, now.date())
-    session = draft.DraftSession(items=[item], transcript=cp.SOURCE,
+    session = draft.DraftSession(items=[item], transcript=cp.SOURCE, merchant=charge.merchant,
                                  note=_same_note(same) if same else "")
 
     def is_large(amount: float, currency: str) -> bool:

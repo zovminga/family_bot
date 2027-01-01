@@ -10,7 +10,7 @@ from typing import Any, Callable, Coroutine
 
 import pytest
 
-from family_bot import photo_input, voice_input
+from family_bot import bot, photo_input, voice_input
 from family_bot.expense import ExpenseRecord
 from family_bot.flows import manual, stats
 from family_bot.per_user import PerUserUpdateProcessor
@@ -84,7 +84,8 @@ def test_manual_today_no_comment_save_does_not_block(monkeypatch: pytest.MonkeyP
                              sheets=lambda _ctx: object(), who=lambda _u, _c: "Azat",
                              all_codes=lambda: ["RSD"],
                              large_threshold=lambda _ctx: 1000.0,
-                             threshold_currency=lambda _ctx: "€", get_rate=lambda _s, _d: None)
+                             threshold_currency=lambda _ctx: "€", get_rate=lambda _s, _d: None,
+                             hear=bot.hear_comment)
     ctx = SimpleNamespace(user_data={"cat": "Food", "amt": 350.0, "cur": "дин",
                                      "spender": "Azat"})
     upd = make_update(query=FakeQuery(manual.TODAY_NO_COMMENT))

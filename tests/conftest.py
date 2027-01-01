@@ -118,6 +118,7 @@ class FakeSheetsClient:
         # Users sheet: Recent currencies and Spender name by Telegram id.
         self.users: dict[int, list[str]] = {}
         self.user_names: dict[int, str] = {}
+        self.corrections: list[list[str]] = []
 
     @property
     def url(self) -> Optional[str]:
@@ -182,3 +183,9 @@ class FakeSheetsClient:
     def write_recent_currencies(self, user_id: int, name: str, values: list[str]) -> None:
         self.users[user_id] = list(values)
         self.user_names[user_id] = name
+
+    def read_corrections(self) -> list[list[str]]:
+        return [list(r) for r in self.corrections]
+
+    def append_corrections(self, rows: list[list[str]]) -> None:
+        self.corrections.extend(list(r) for r in rows)

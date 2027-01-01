@@ -3,9 +3,9 @@
 > Living handoff. Agents update this at the end of every meaningful task
 > (see `AGENTS.md` → Keep docs fresh). Newest facts on top inside each section.
 
-**Last updated:** 2026-12-14  
-**Updated by:** agent session (Card payment: bank notifications from iPhones → Draft)  
-**Product code tip:** branch `claude/card-payment-draft` (2026-12-14) — webhook mode runs the bot's own tornado server (`web.py`) with `/telegram` and `/card-payment`; a bank notification sent by an iOS Shortcuts automation becomes a Draft card in the person's private chat  
+**Last updated:** 2027-01-01  
+**Updated by:** agent session (voice comment; Category hints from history and Corrections)  
+**Product code tip:** branch `claude/voice-comment-category-memory` (2027-01-01): a voice message on a comment step becomes the comment; past Expenses and Corrections are Category hints  
 **Repo:** https://github.com/zovminga/family_bot.git (public)
 
 ## Snapshot
@@ -17,6 +17,19 @@ has a clean tree matching GitHub; no local `.env` in this checkout.
 
 ## What works
 
+- Category memory (`category_memory.py`): voice, typed text, receipts and Card
+  payments give Claude past «text → Category» pairs from Data plus Corrections. A
+  Category changed on a Draft card is written to the new `Corrections` sheet after
+  the save (created by itself) and outranks history. Word search, no vector
+  database. Not kept: receipt lines of several different products, items without a
+  comment. Known limits: undo keeps the Correction; each Draft reads the whole Data
+  sheet once more. Checked with unit tests only; the effect on real Expenses is not
+  measured, not checked on Render or in Telegram.
+- Voice comment: on the comment step of «💰 Добавить трату» and after
+  «💬 Комментарий» on a Draft card (voice, text, receipt, Card payment) a voice
+  message becomes the comment: the Vosk transcript as is, no Claude call. A voice
+  not understood shows the reason on the card and keeps the step. Any other voice
+  is a new Draft as before. Checked with unit tests only, not in Telegram.
 - Draft comment edit: «💬 Комментарий» on a one-item Draft card and in the item
   edit of a multi-item card (voice, typed text, receipt, Card payment). The next
   typed text becomes the comment; «-» clears it; a command or a menu button

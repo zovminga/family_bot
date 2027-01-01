@@ -27,6 +27,8 @@ from family_bot.sheets import SheetsClient
 
 # user_data key: dict draft id -> DraftSession, so several cards live at once.
 KEY_DRAFTS = "drafts"
+# user_data key: bot.AmountEdit while the User types or says a value for a card.
+KEY_AMOUNT_EDIT = "draft_amount_edit"
 
 CALLBACK_PREFIX = "vx:"
 COMMENT_BUTTON = "💬 Комментарий"
@@ -70,12 +72,19 @@ class DraftSession:
     items: list[dict] = field(default_factory=list)
     transcript: str = ""  # voice, typed text or «Чек · shop»: shown in a quote
     note: str = ""
+    merchant: str = ""  # shop of a receipt or Card payment, kept with a Correction
     id: str = ""
     closed: bool = False  # saved or cancelled: its card buttons do nothing
 
 
 def add_draft(user_data: dict, session: DraftSession) -> DraftSession:
-    """Give the Draft a fresh short id and keep it next to the other open Drafts."""
+    """Give the Draft a fresh short id and keep it next to the other open Drafts.
+
+    Each item remembers the Category the bot chose (``proposed``), so a change
+    made on the card can be told at save time (``category_memory.correction_of``).
+    """
+    for it in session.items:
+        it["proposed"] = it["category"]
     drafts: dict[str, DraftSession] = user_data.setdefault(KEY_DRAFTS, {})
     draft_id = secrets.token_hex(DRAFT_ID_BYTES)
     while draft_id in drafts:
@@ -373,7 +382,7 @@ def spender_buttons(session: DraftSession, i: int, spenders: Sequence[str]) -> B
     return rows
 
 
-def comment_step(session: DraftSession, i: int) -> CallbackOutcome:
+def comment_step(session: DraftSession, i: int, error: str = "") -> CallbackOutcome:
     """
     The «💬 Комментарий» step of item i: card, prompt and «⬅️ Назад».
 
@@ -382,7 +391,9 @@ def comment_step(session: DraftSession, i: int) -> CallbackOutcome:
     session : DraftSession
         Open Draft.
     i : int
-        Item index whose comment the User types next.
+        Item index whose comment the User types or says next.
+    error : str
+        Plain-text reason the last answer was not taken.
 
     Returns
     -------
@@ -390,8 +401,10 @@ def comment_step(session: DraftSession, i: int) -> CallbackOutcome:
         Card text with the prompt, the back button, ``await_comment`` set.
     """
     target = f" для #{i + 1}" if len(session.items) > 1 else ""
+    reason = f"\n{look.escape(error)}" if error else ""
     return CallbackOutcome(
-        text=card_text(session) + f"\n\n💬 Напиши новый комментарий{target}. "
+        text=card_text(session) + f"\n{reason}"
+        f"\n💬 Напиши новый комментарий{target} или отправь голосовое. "
         f"«{CLEAR_COMMENT}» — без комментария",
         buttons=[_back_row(session)],
         await_comment=i,
@@ -400,7 +413,7 @@ def comment_step(session: DraftSession, i: int) -> CallbackOutcome:
 
 def set_comment(session: DraftSession, i: int, text: str) -> None:
     """
-    Replace the comment of item i with typed text.
+    Replace the comment of item i with typed or spoken text.
 
     Parameters
     ----------
@@ -409,7 +422,7 @@ def set_comment(session: DraftSession, i: int, text: str) -> None:
     i : int
         Item index.
     text : str
-        Typed text; ``CLEAR_COMMENT`` clears the comment. Cut to ``MAX_COMMENT_LEN``.
+        Typed text or voice transcript; ``CLEAR_COMMENT`` clears the comment. Cut to ``MAX_COMMENT_LEN``.
     """
     text = " ".join(text.split())
     if text == CLEAR_COMMENT:
@@ -512,7 +525,7 @@ def session_from_receipt(
         it["who"] = who
     source = ("Чек" + (f" · {merchant}" if merchant else "")
               + (f" — {source}" if source else ""))
-    return DraftSession(items=items, transcript=source, note=note)
+    return DraftSession(items=items, transcript=source, note=note, merchant=merchant)
 
 
 def save_drafts(client: SheetsClient, items: list[dict]) -> list[ExpenseRecord]:
