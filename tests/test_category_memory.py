@@ -21,6 +21,15 @@ from tests.known_bugs.fakes import FakeBot, FakeQuery, make_update
 CATS = ["Food", "Transport", "Sport", "Household", "Other"]
 
 
+def run(coro: Any) -> Any:
+    # Not asyncio.run: it unsets the current loop that other tests get.
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
 def row(category: str, comment: str) -> Row:
     return Row(date=date(2026, 12, 1), month="2026-12", category=category, amount=100.0,
                currency="дин", who="Azat", comment=comment)
@@ -171,7 +180,7 @@ def test_receipt_groups_count_their_products() -> None:
 
 def _tap(ctx: Any, session: draft.DraftSession, payload: str) -> FakeQuery:
     query = FakeQuery(f"vx:{session.id}:{payload}")
-    asyncio.run(bot.vx_callback(make_update(query=query), ctx))
+    run(bot.vx_callback(make_update(query=query), ctx))
     return query
 
 
@@ -233,7 +242,7 @@ def test_failed_card_edit_after_the_save_keeps_the_correction(ctx: Any) -> None:
         raise TimedOut()
     query.edit_message_text = broken  # type: ignore[method-assign]
     with pytest.raises(TimedOut):
-        asyncio.run(bot.vx_callback(make_update(query=query), ctx))
+        run(bot.vx_callback(make_update(query=query), ctx))
     assert [c[1] for c in sheets_of(ctx).corrections] == ["кофе"]
 
 
@@ -249,7 +258,7 @@ def test_typed_text_gets_hints(ctx: Any, monkeypatch: pytest.MonkeyPatch) -> Non
     got: list[str] = []
     monkeypatch.setattr(bot.text_input.voice_input, "extract_expenses",
                         lambda *a, hints="", **kw: got.append(hints) or {"expenses": []})
-    asyncio.run(bot.text_expense(make_update("кофе 350"), ctx))
+    run(bot.text_expense(make_update("кофе 350"), ctx))
     assert line("кофе", "Sport") in got[0] and line("такси", "Transport") in got[0]
 
 
@@ -275,7 +284,7 @@ def test_voice_and_receipt_get_hints(ctx: Any, monkeypatch: pytest.MonkeyPatch,
     upd = make_update(bot=ctx.bot)
     upd.message.voice = upd.message.audio = SimpleNamespace(file_id="v")
     upd.message.photo, upd.message.document = [SimpleNamespace(file_id="p")], None
-    asyncio.run((bot.voice_handler if kind == "voice" else bot.photo_handler)(upd, ctx))
+    run((bot.voice_handler if kind == "voice" else bot.photo_handler)(upd, ctx))
     assert line("кофе", "Sport") in got[0]
 
 
@@ -333,7 +342,7 @@ def test_qr_receipt_items_are_searched(claude: _Claude, monkeypatch: pytest.Monk
 def test_card_payment_gets_history_and_corrections(ctx: Any, claude: _Claude) -> None:
     _with_memory(ctx)
     app = SimpleNamespace(bot_data=ctx.bot_data, user_data={111: {}}, bot=FakeBot())
-    asyncio.run(card_payment_bot.handle(app, 111, "Maxi 500 RSD", bot.load_expense_rows))
+    run(card_payment_bot.handle(app, 111, "Maxi 500 RSD", bot.load_expense_rows))
     assert line("кофе", "Sport") in claude.prompts[0]
     assert line("такси", "Transport") in claude.prompts[0]
 

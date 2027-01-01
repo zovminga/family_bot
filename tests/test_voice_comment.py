@@ -19,7 +19,12 @@ from tests.known_bugs.fakes import FakeBot, FakeMessage, FakeQuery, make_update
 
 
 def run(coro):
-    return asyncio.run(coro)
+    # Not asyncio.run: it unsets the current loop that other tests get.
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
 
 
 class _File:
