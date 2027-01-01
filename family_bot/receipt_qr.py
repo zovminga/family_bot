@@ -42,6 +42,7 @@ from PIL import Image, ImageOps
 from family_bot import clock, llm, photo_input
 from family_bot.currency import format_amount
 from family_bot.sheet_data import DATE_FMT, Row
+from family_bot.category_memory import Memory
 from family_bot.voice_input import _snap_category
 
 logger = logging.getLogger(__name__)
@@ -389,19 +390,19 @@ def fetch_items(invoice: Invoice, net: Net) -> tuple[list[Item], str]:
 
 # ---------- Category ----------
 
-def _prompt(items: list[Item], categories: list[str]) -> str:
+def _prompt(items: list[Item], categories: list[str], hints: str = "") -> str:
     cats = "\n".join(f"- {c}" for c in categories)
     lines = "\n".join(f"{i}. {it.name} — {it.total:g} дин" for i, it in enumerate(items, 1))
     return (
         "Это позиции сербского кассового чека. Для каждой выбери ровно одну категорию "
-        f"из списка.\n\nКатегории:\n{cats}\n\nПозиции:\n{lines}\n\n"
+        f"из списка.\n\nКатегории:\n{cats}\n\n{hints}Позиции:\n{lines}\n\n"
         'Ответ — только JSON без пояснений: {"categories": ["<категория позиции 1>", ...]}, '
         "столько же элементов и в том же порядке, что позиции."
     )
 
 
 def categorize(items: list[Item], categories: list[str],
-               model: str = photo_input.DEFAULT_LLM_MODEL) -> list[str]:
+               model: str = photo_input.DEFAULT_LLM_MODEL, hints: str = "") -> list[str]:
     """
     One Category per item, from one text call to Claude.
 
@@ -413,6 +414,8 @@ def categorize(items: list[Item], categories: list[str],
         Categories from Config.
     model : str
         Claude model.
+    hints : str
+        ``category_memory.Memory.hints`` block for the prompt.
 
     Returns
     -------
@@ -423,7 +426,7 @@ def categorize(items: list[Item], categories: list[str],
         raise RuntimeError("ANTHROPIC_API_KEY is not set — cannot sort the receipt items.")
     resp = llm.client().messages.create(
         model=model, max_tokens=LLM_MAX_TOKENS,
-        messages=[{"role": "user", "content": _prompt(items, categories)}])
+        messages=[{"role": "user", "content": _prompt(items, categories, hints)}])
     answer = llm.extract_json_object(llm.reply_text(resp)).get("categories") or []
     if not isinstance(answer, list):
         answer = []
@@ -454,14 +457,15 @@ def group_by_category(items: list[Item], categories: list[str]) -> list[dict]:
     Returns
     -------
     list[dict]
-        ``comment``, ``amount`` and ``category`` per Category.
+        ``comment``, ``amount``, ``category`` and ``products`` (how many different items) per Category.
     """
     groups: dict[str, list[Item]] = {}
     for item, category in zip(items, categories):
         groups.setdefault(category, []).append(item)
     return [{"comment": _comment([it.name for it in group]),
              "amount": round(sum(it.total for it in group), 2),
-             "category": category}
+             "category": category,
+             "products": len({it.name for it in group})}
             for category, group in groups.items()]
 
 
@@ -494,7 +498,8 @@ def already_entered(rows: list[Row], number: str) -> str:
 def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list[str],
                  currencies: list[str], today: str, who: str, default_currency: str,
                  *, net: Net = DEFAULT_NET,
-                 vision: Callable[..., dict] = photo_input.extract_receipt) -> dict:
+                 vision: Callable[..., dict] = photo_input.extract_receipt,
+                 memory: Optional[Memory] = None) -> dict:
     """
     Read a receipt photo: by the fiscal QR when there is one, else by Claude Vision.
 
@@ -516,6 +521,9 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
         Network access to the tax site.
     vision : callable
         ``photo_input.extract_receipt`` or a test stand-in.
+    memory : Memory or None
+        Past Expenses and Corrections: Category hints. Vision gets only the common
+        ones, since the item names are not known before it reads the photo.
 
     Returns
     -------
@@ -525,6 +533,7 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
         (receipt total or None). A receipt that is not a sale has ``reply`` (text to
         send) and no expenses.
     """
+    memory = memory or Memory()
     invoice = None
     url = find_qr_url(image_bytes)
     if url:
@@ -535,7 +544,9 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
     if invoice is not None:
         items, merchant = fetch_items(invoice, net)
         try:
-            categories_of = categorize(items, categories) if items else []
+            categories_of = (categorize(items, categories,
+                                        hints=memory.hints([it.name for it in items]))
+                             if items else [])
         except Exception as err:  # noqa: BLE001 - Claude down: read the photo instead
             logger.warning("Receipt items not sorted: %s", type(err).__name__)
             items = []
@@ -555,7 +566,7 @@ def read_receipt(image_bytes: bytes, media_type: Optional[str], categories: list
             return {"expenses": expenses, "merchant": merchant, "note": note,
                     "source": "qr", "receipt": invoice.number, "total": invoice.total}
     result = vision(image_bytes, media_type, categories, currencies, today, who,
-                    default_currency)
+                    default_currency, hints=memory.hints())
     hint = CLOSE_UP_HINT if invoice is None else NO_ITEMS_BY_QR.format(
         total=format_amount(invoice.total, RECEIPT_CURRENCY))
     note = "\n".join(n for n in (result.get("note", ""), hint) if n)

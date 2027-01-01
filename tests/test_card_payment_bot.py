@@ -117,7 +117,7 @@ def test_charge_becomes_a_draft_card_in_the_persons_chat(charge: list) -> None:
     assert "4054" not in text and "12.345" not in text  # card digits and balance stay out
     assert markup.inline_keyboard
     [session] = app.user_data[111][draft.KEY_DRAFTS].values()
-    assert session.items[0]["comment"] == "Fitpass"
+    assert session.items[0]["comment"] == session.merchant == "Fitpass"
     assert draft.get_draft(app.user_data[111], session.id) is session
 
 

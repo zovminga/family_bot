@@ -34,6 +34,7 @@ def draft_from_text(
     today: str,
     who: str,
     default_currency: str,
+    hints: str = "",
 ) -> Optional[draft.DraftSession]:
     """
     Parse typed text into a Draft, or None when no expense was found.
@@ -50,6 +51,8 @@ def draft_from_text(
         Spender name written into every item.
     default_currency : str
         Currency used when the text names none.
+    hints : str
+        ``category_memory.Memory.hints`` block for the prompt.
 
     Returns
     -------
@@ -58,7 +61,7 @@ def draft_from_text(
         Claude errors are raised to the caller.
     """
     result = voice_input.extract_expenses(
-        text, categories, currencies, today, who, default_currency)
+        text, categories, currencies, today, who, default_currency, hints=hints)
     items = result.get("expenses") or []
     if not items:
         return None

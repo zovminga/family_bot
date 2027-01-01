@@ -33,6 +33,7 @@ bot.py  (handlers, ConversationHandler, allowlist gate, webhook|polling)
     ├── voice_input.py          OGG → Vosk → Claude → draft items
     ├── photo_input.py          image → Claude Vision → draft items (receipt fallback)
     ├── receipt_qr.py           receipt photo: fiscal QR → tax site items → Category rows
+    ├── category_memory.py      past Expenses + Corrections → Category hints
     ├── text_input.py           «кофе 350» → voice_input.extract_expenses → Draft
     ├── regular.py              Regular_expenses → preset dicts
     ├── analytics.py            stats on parsed rows (no I/O)
@@ -54,7 +55,7 @@ bot.py  (handlers, ConversationHandler, allowlist gate, webhook|polling)
     └── sheets.py  SheetsClient ──────────────────────────┐
                                                           ▼
                                               Google Spreadsheet
-                                              Data | Config | Regular_expenses | Meta | Users
+                                              Data | Config | Regular_expenses | Meta | Users | Corrections
                                                           ▲
 dashboard/build_dashboard.py  (laptop, python -m family_bot.dashboard) ──┘
          → standalone HTML (gitignored dashboard/output/)
@@ -77,7 +78,8 @@ Finances never share across installs.
 | `dashboard_job.py` | Dashboard build inside the bot (issue #119). `schedule(job_queue, hour)` puts `run_build` on the 1st at `MONTHLY_SUMMARY_HOUR` in `TZ_NAME` (`JobQueue.run_monthly`, `monthly_summary.job_tz`); `build_now` is `/build_dashboard` (`run_once`). `run_build` calls `build_dashboard.build_from_env` through `asyncio.to_thread`; one build at a time (`build_lock`, an `asyncio.Lock` in `bot_data`). The build sends the file to `DASHBOARD_CHAT_ID`, stores its `file_id` in Meta and alerts its own failures | Build in the event loop; call `sys.exit` from the build |
 | `payment_reminder.py` | Payment reminder logic, no Telegram. `due_payments(presets, rows, month)`: monthly Presets (`remind` not False) with no Data row this month whose comment equals the Preset name (case and outer spaces ignored) (`DuePayment`). `Reminder` (short id, open line indices, chat and message id) lives in `bot_data["payment_reminders"]`; `message_text` (HTML: one line per Preset — bold name, amount, Category), `buttons` (`pr:<id>:<line>:pay` with style `success` / `already` without), `saved_text` (quoted «✅ Сохранено» line after «⚡ Внести»), `prompt_text`, `take` / `put_back` (a line is closed before the write so a second tap cannot save twice), `record` (sheet Category, Currency, Spender; the Preset name as comment; `large=False`). Amount prompts wait in `bot_data["payment_reminder_prompts"]` by (chat id, message id) with the presser's id | Credit a payment by guess (amount or Category match); remember «✅ Уже внесено» across reminders |
 | `payment_reminder_bot.py` | Telegram side of the Payment reminder. `schedule` puts `send_reminder` on the 5th and 20th (`JobQueue.run_monthly`, `PAYMENT_REMINDER_HOUR`, default 10, in `TZ_NAME`, `monthly_summary.job_tz`); the job reads Presets and Data fresh in a thread, sends nothing when all are entered, logs a failure. `send_now` is `/payment_reminder`: it runs `send_reminder` once now (`run_once`) with the chat and reader of the 5th-of-month job; no job → «Напоминание не настроено». `on_button` (callback `pr:`): «⚡ Внести» with an amount saves at once and replies «✅ Сохранено» with the presser's «↩️ Отменить» (`undo.remember`); without an amount it sends a `ForceReply` prompt (in a group with privacy mode the bot sees only replies to its messages); «✅ Уже внесено» removes the line and writes nothing. `AMOUNT_REPLY` (group -1, before the Draft amount text) takes the presser's reply, checks it with `amount_input`, asks again on a bad amount. A button or reply after a restart answers «Напоминание устарело после обновления бота». Like the summary, a reminder missed while the bot is down is skipped | Send the reminder from another place; read Presets from `Config` at send time (the sheet may have changed without `/reloadcats`) |
-| `card_payment.py` | Card payment logic, no Telegram. `read_charge(text, …)` asks Claude whether a bank notification is a charge and reads amount, Currency, clean merchant name, Category (snapped with `voice_input` helpers; `MERCHANT_HINTS` and `past_categories(rows, text)` — past Data comments found in the text with their usual Category — go into the prompt). `is_repeat(seen, user_id, charge, now)`: same person, amount and Currency within `REPEAT_WINDOW` (10 min) is one charge. `same_in_data(rows, charge, day)`, `draft_item` | Store, log or show the notification text (card digits, balance); parse per bank in code |
+| `category_memory.py` | Category hints for every Claude parser, no Telegram. `Memory(rows, corrections, categories)`: history is each Data comment (split on «, », since receipt comments list items) with its most frequent Category; a Correction (last one per text) replaces history for that text; Categories not in Config are dropped. `hints(texts)` returns a prompt block: Corrections (similar first, then newest), similar history, most used history, each with a limit. Similar = shared words; Cyrillic and Latin are reduced to one spelling, word endings and speech slips pass by common letter pairs; numbers and Currency words are ignored; a name of only short words («DM», «H&M») must occur whole. `correction_of(item)` compares the item's `proposed` Category (set in `draft_expense.add_draft`) with the saved one; None for a receipt line of several different products. Read and write failures are logged and never stop an Expense | Match texts to Categories elsewhere; write Corrections before the save |
+| `card_payment.py` | Card payment logic, no Telegram. `read_charge(text, …)` asks Claude whether a bank notification is a charge and reads amount, Currency, clean merchant name, Category (snapped with `voice_input` helpers; `MERCHANT_HINTS` and the `category_memory` hints go into the prompt). `is_repeat(seen, user_id, charge, now)`: same person, amount and Currency within `REPEAT_WINDOW` (10 min) is one charge. `same_in_data(rows, charge, day)`, `draft_item` | Store, log or show the notification text (card digits, balance); parse per bank in code |
 | `card_payment_bot.py` | Telegram side of Card payment. `handle(application, user_id, text, load_rows)`, run as a task by `web.CardPaymentHandler`: no digits / not a charge / a repeat / no Sheets → nothing; else a Draft («💳 Оплата картой», Spender from the Allowlist, same-amount warning in `note`, Large mark as `_show_draft`) registered in `application.user_data[user_id]` and sent to chat `user_id`, so the usual Draft buttons work. Failures are logged without the text | Send to a group chat; save without «✅ Сохранить» |
 | `web.py` | Webhook server in place of `run_webhook` (which serves one path). `serve` runs the Application as `run_webhook` does (initialize, post_init, `set_webhook`, start; SIGINT/SIGTERM → stop, post_stop, shutdown, post_shutdown) behind tornado: `/telegram` checks `X-Telegram-Bot-Api-Secret-Token` and puts the update into `update_queue`; `/card-payment` takes JSON `{key, text}`, finds the person by `Config.card_payment_keys` (constant-time compare; unknown → 403, one log line without the key) and answers at once while `on_card_payment` runs in a task | Log request bodies; parse Card payments in the request handler |
 | `errors.py` | Application error handler `on_error`, user texts `SAVE_FAILED` / `NOT_PARSED`, `log_exception` with `BOT_TOKEN` / API keys masked | Send exception text to the user; log a traceback without `mask_secrets` |
@@ -149,7 +151,7 @@ works the same way: `bot.MANUAL` is a `ManualFlow`, `MANUAL.states()` is merged.
 
 **Outside** the conversation (registered earlier, same group):
 
-- Voice / audio → `voice_handler` → Draft card (`vx:` callbacks)
+- Voice / audio → `voice_handler` → Draft card (`vx:` callbacks); registered after the conversation, so `TYPING_CMNT` takes a voice first (`ManualFlow.say_comment`: transcript → comment → date step). Both comment paths and `voice_handler` share `bot._hear` (download + Vosk)
 - Photo / image doc → `photo_handler` → same Draft card
 - «↩️ Отменить» → `undo_callback` (`undo:` callbacks)
 - Edited messages: dropped in group `-3` (`EDITED_MESSAGES`).
@@ -204,6 +206,7 @@ Created/filled by `scripts/bootstrap_sheet.py`:
 | `Regular_expenses` | Human preset table → `regular.parse_regular`. Columns: name, one column per Currency (header word known to `currency.find`: «динары», «евро», «CNY»), «категория», «кто». Divider rows «ежемесячные траты» / «разовые траты» start the sections. The first Currency column holding a number gives amount and Currency. A row with no number: skipped in «разовые траты»; in «ежемесячные траты» it is a Preset with `amount=None` (utilities), Currency from the first Currency column holding any other mark («?»), else `Config.default_currency`. Optional column «напоминать»: when present each Preset gets `remind` (True only for «да» or «1»), and the Payment reminder skips the others; without it Presets have no `remind` key and every monthly one is reminded |
 | `Meta` | Dashboard Telegram `file_id` for `/dashboard` |
 | `Users` | One row per Telegram account: User ID, Name (Spender), Recent currencies (stored values, newest first, «CNY, дин, €»). The bot creates it on the first Currency choice if bootstrap did not; read/written by `SheetsClient.read_recent_currencies` / `write_recent_currencies` (`RAW`) |
+| `Corrections` | One row per Category changed on a Draft card before the save, oldest first: Date, Comment, Merchant, Proposed category, Chosen category (read by position). Created on the first Correction if bootstrap did not; rows may be added or deleted by hand. Read/written by `SheetsClient.read_corrections` / `append_corrections` (`RAW`) |
 
 Date format: `DD.MM.YYYY` (`sheet_data.DATE_FMT`). Month key: derived on write.
 Writes lay a row out by the Data header names (`resolve_columns` aliases), so
@@ -266,7 +269,7 @@ the card into «Черновик отменён».
 **Draft card edits:** «✏️ Сумма» (`amt:<i>`) sets
 `user_data["draft_amount_edit"]`; the next text goes through
 `draft_expense.set_amount` (`amount_input.parse_amount_text`, same checks as the
-manual flow; a Currency typed with it replaces the item's). «💬 Комментарий» (`com:<i>`) sets the same key with `comment=True`; the next text replaces the item's comment (`draft_expense.set_comment`: spaces collapsed, «-» clears it, cut to `MAX_COMMENT_LEN`); a command or a menu button ends the wait and goes to the conversation. «👤 Кто» (`who:<i>`) lists the Allowlist Spender names;
+manual flow; a Currency typed with it replaces the item's). «💬 Комментарий» (`com:<i>`) sets the same key with `comment=True`; the next text replaces the item's comment (`draft_expense.set_comment`: spaces collapsed, «-» clears it, cut to `MAX_COMMENT_LEN`); a command or a menu button ends the wait and goes to the conversation. A voice during this wait goes to `bot.draft_comment_voice` (group -1, before `voice_handler`): its transcript is the comment; a failed one repeats the step with the reason. «👤 Кто» (`who:<i>`) lists the Allowlist Spender names;
 `setwho:<i>:<index>` carries the index (names may not fit 64 bytes; Drafts and
 the Allowlist both live until restart). «💱 Валюта» (`cur:<i>`) shows the
 User's Recent currencies, `cur:<i>:page:<n>` a page of all Currencies; both set
@@ -274,6 +277,13 @@ User's Recent currencies, `cur:<i>:page:<n>` a page of all Currencies; both set
 through `draft_expense.search_currency`; text with a digit, a command or a menu
 button ends that wait. `cur:<i>:pick:<ISO>` sets the item's Currency; the
 choice goes to Recent currencies (`CallbackOutcome.picked`).
+
+**Corrections:** after a save `bot._save_corrections` appends the items whose
+Category was changed on the card. The saved comment is the one kept. «↩️ Отменить»
+deletes the Expense, not the Correction. Voice, text and photo get the hints through
+`bot.load_memory` (reads Data and Corrections per Draft), Card payment in
+`card_payment_bot.handle`. A receipt by QR is searched by item names; a photo read by
+Vision gets only Corrections and the most used history, as its items are not known yet.
 
 **Draft edits run on a live card** (issue #102): edit steps go through
 `bot._show_step` → `live_card.show`; `AmountEdit.card` is replaced when the card

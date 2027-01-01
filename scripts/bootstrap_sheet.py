@@ -6,8 +6,8 @@ Prerequisites:
   2. Empty (or existing) spreadsheet named SHEET_NAME, shared with the
      service account email as Editor
 
-Creates worksheets Data / Config / Regular_expenses / Meta / Users with headers
-and default categories. Safe to re-run — does not wipe existing data.
+Creates worksheets Data / Config / Regular_expenses / Meta / Users / Corrections with
+headers and default categories. Safe to re-run — does not wipe existing data.
 
 Usage:
   python scripts/bootstrap_sheet.py

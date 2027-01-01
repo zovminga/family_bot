@@ -86,6 +86,7 @@ family_bot/           Python package (`family-bot` command, `python -m family_bo
   analytics.py        Stats over Row lists (no I/O; rate function passed in)
   voice_input.py      Vosk STT + Claude extract (model in <repo>/models/)
   photo_input.py      Claude Vision receipt → drafts
+  category_memory.py  Category hints for Claude: past Expenses + Corrections sheet
   text_input.py       Typed «кофе 350» → Draft via voice_input.extract_expenses
   regular.py          Regular_expenses → presets
   flow_preset.py      ⚡ preset conversation steps

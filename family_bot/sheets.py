@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any, Optional, Protocol, runtime_checkable
 
@@ -31,6 +32,7 @@ CONFIG_SHEET = "Config"
 META_SHEET = "Meta"
 REGULAR_SHEET = "Regular_expenses"
 USERS_SHEET = "Users"
+CORRECTIONS_SHEET = "Corrections"
 META_FILE_ID_CELL = "B1"
 META_FILE_ID_LABEL_CELL = "A1"
 META_UPDATED_AT_LABEL_CELL = "A2"
@@ -69,6 +71,12 @@ USERS_HEADERS = ["User ID", "Name", "Recent currencies"]
 USERS_ID_COL, USERS_NAME_COL, USERS_RECENT_COL = range(3)
 RECENT_SEPARATOR = ", "
 USERS_ROWS = 20  # initial size; Sheets grows it on append
+# Corrections: one row per Category a person changed on a Draft card, oldest first
+# (category_memory.Correction.to_row).
+CORRECTIONS_HEADERS = ["Date", "Comment", "Merchant", "Proposed category", "Chosen category"]
+CORRECTIONS_ROWS = 100  # initial size; Sheets grows it on append
+# Two saves at once must not both create the Corrections sheet.
+_CORRECTIONS_LOCK = threading.Lock()
 REGULAR_SECTION_MONTHLY = "ежемесячные траты"
 REGULAR_SECTION_ONEOFF = "разовые траты"
 
@@ -147,6 +155,10 @@ class SheetsClient(Protocol):
     def read_recent_currencies(self, user_id: int) -> Optional[list[str]]: ...
 
     def write_recent_currencies(self, user_id: int, name: str, values: list[str]) -> None: ...
+
+    def read_corrections(self) -> list[list[str]]: ...
+
+    def append_corrections(self, rows: list[list[str]]) -> None: ...
 
 
 def _users_row(values: list[list[str]], user_id: int) -> Optional[int]:
@@ -302,6 +314,25 @@ class GspreadSheetsClient:
         ws.update(range_name=rowcol_to_a1(n, USERS_RECENT_COL + 1), values=[[text]],
                   value_input_option="RAW")
 
+    def read_corrections(self) -> list[list[str]]:
+        """Corrections rows without the header; [] when there is no sheet yet."""
+        import gspread
+
+        try:
+            return self._worksheet(CORRECTIONS_SHEET).get_all_values()[1:]
+        except gspread.WorksheetNotFound:
+            return []
+
+    def append_corrections(self, rows: list[list[str]]) -> None:
+        """Append Corrections rows; creates the sheet with its headers when missing."""
+        with _CORRECTIONS_LOCK:
+            ws, _ = self._ensure_worksheet(
+                CORRECTIONS_SHEET, rows=CORRECTIONS_ROWS, cols=len(CORRECTIONS_HEADERS))
+            if not any(c.strip() for c in (ws.row_values(1) or [])):
+                ws.update(range_name="A1", values=[CORRECTIONS_HEADERS],
+                          value_input_option="RAW")
+            ws.append_rows(rows, value_input_option="RAW")
+
     def _ensure_worksheet(
         self, title: str, rows: int = 100, cols: int = 10
     ) -> tuple[Any, bool]:
@@ -340,6 +371,8 @@ class GspreadSheetsClient:
             "meta_seeded": False,
             "users_created": False,
             "users_seeded": False,
+            "corrections_created": False,
+            "corrections_seeded": False,
         }
 
         data_ws, changed["data_created"] = self._ensure_worksheet(
@@ -396,6 +429,15 @@ class GspreadSheetsClient:
         if seed_if_empty and not any(c.strip() for c in (users_ws.row_values(1) or [])):
             users_ws.update(range_name="A1", values=[USERS_HEADERS])
             changed["users_seeded"] = True
+
+        corrections_ws, changed["corrections_created"] = self._ensure_worksheet(
+            CORRECTIONS_SHEET, rows=CORRECTIONS_ROWS, cols=len(CORRECTIONS_HEADERS)
+        )
+        if seed_if_empty and not any(
+            c.strip() for c in (corrections_ws.row_values(1) or [])
+        ):
+            corrections_ws.update(range_name="A1", values=[CORRECTIONS_HEADERS])
+            changed["corrections_seeded"] = True
 
         return changed
 

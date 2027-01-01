@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
-from typing import Any, Callable, Mapping, Optional, TypeVar
+from typing import Any, Awaitable, Callable, Mapping, Optional, TypeVar
 
 from dateutil import parser as dparser
 from telegram import Update
-from telegram.ext import BaseHandler, CallbackQueryHandler, ContextTypes, MessageHandler
+from telegram.ext import (
+    BaseHandler, CallbackQueryHandler, ContextTypes, MessageHandler, filters,
+)
 
 from family_bot import amount_input
 from family_bot import clock
@@ -39,7 +41,7 @@ from family_bot import navigation as nav
 from family_bot import undo
 from family_bot.conversation_states import State
 from family_bot.currency import format_amount
-from family_bot.draft_expense import AMOUNT_ERROR, LARGE_LINE
+from family_bot.draft_expense import AMOUNT_ERROR, KEY_AMOUNT_EDIT, LARGE_LINE
 from family_bot.expense import ExpenseRecord, append_expense
 from family_bot.sheet_data import DATE_FMT
 from family_bot.sheets import SheetsClient
@@ -48,6 +50,8 @@ T = TypeVar("T")
 Source = Callable[[ContextTypes.DEFAULT_TYPE], T]
 Who = Callable[[Update, ContextTypes.DEFAULT_TYPE], str]
 GetRate = Callable[[str, str], Optional[float]]
+# Voice message of the update → (transcript, ""), or ("", reason to show).
+Hear = Callable[[Update, ContextTypes.DEFAULT_TYPE], Awaitable[tuple[str, str]]]
 
 CARD_TITLE = "Новая трата"
 TODAY_NO_COMMENT = "today_no_comment"
@@ -67,7 +71,8 @@ YES_LABEL, NO_LABEL = "Да", "Нет"
 ASK_AMOUNT = "💵 Введи сумму:"
 ASK_CATEGORY = "📂 Выбери категорию:"
 UNKNOWN_CATEGORY = "❌ Такой категории нет. Выбери из списка:"
-ASK_COMMENT = "💬 Напиши комментарий или нажми кнопку"
+ASK_COMMENT = "💬 Напиши комментарий, отправь голосовое или нажми кнопку"
+LISTENING = "🎧 Распознаю…"
 ASK_DATE = "📅 Дата траты:"
 TYPE_DATE = "📅 Введи дату в формате ДД.ММ.ГГГГ:"
 BAD_DATE = "❌ Не понял дату. Пример: 13.07.2025"
@@ -168,6 +173,8 @@ class ManualFlow:
         Currency (stored symbol) the threshold is in.
     get_rate : GetRate
         Exchange rate (blocking: the rate service), ``fx.rate``.
+    hear : Hear
+        Turns the voice message of an update into text.
     """
 
     def __init__(
@@ -181,6 +188,7 @@ class ManualFlow:
         large_threshold: Source[float],
         threshold_currency: Source[str],
         get_rate: GetRate,
+        hear: Hear,
     ) -> None:
         self._categories = categories
         self._currencies = currencies
@@ -190,6 +198,7 @@ class ManualFlow:
         self._large_threshold = large_threshold
         self._threshold_currency = threshold_currency
         self._get_rate = get_rate
+        self._hear = hear
 
     def states(self) -> dict[object, list[BaseHandler]]:
         """ConversationHandler states for this flow."""
@@ -212,6 +221,7 @@ class ManualFlow:
             ],
             State.TYPING_CMNT: [
                 *text(self.type_comment),
+                MessageHandler(filters.VOICE | filters.AUDIO, self.say_comment),
                 CallbackQueryHandler(self.type_comment, pattern=f"^{SKIP_COMMENT}$"),
                 CallbackQueryHandler(self.today_no_comment, pattern=f"^{TODAY_NO_COMMENT}$"),
             ],
@@ -355,6 +365,8 @@ class ManualFlow:
         return await self._ask_comment(update, context)
 
     async def _ask_comment(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+        # The newest question gets the answer: a Draft card stops waiting for one.
+        context.user_data.pop(KEY_AMOUNT_EDIT, None)
         await self._show(update, context, ASK_COMMENT, COMMENT_BUTTONS)
         return State.TYPING_CMNT
 
@@ -362,6 +374,18 @@ class ManualFlow:
         """Typed comment or «⏭️ Пропустить»; then the date step."""
         await _answered(update)
         context.user_data["comment"] = "" if update.callback_query else update.message.text
+        await self._show(update, context, ASK_DATE, DATE_BUTTONS)
+        return State.CHOOSE_DT
+
+    async def say_comment(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+        """Voice comment: its transcript; a voice not understood keeps the step."""
+        await self._show(update, context, LISTENING)
+        comment, error = await self._hear(update, context)
+        await _answered(update)
+        if error:
+            await self._show(update, context, ASK_COMMENT, COMMENT_BUTTONS, error=error)
+            return State.TYPING_CMNT
+        context.user_data["comment"] = comment
         await self._show(update, context, ASK_DATE, DATE_BUTTONS)
         return State.CHOOSE_DT
 

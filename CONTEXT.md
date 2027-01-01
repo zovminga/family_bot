@@ -39,6 +39,10 @@ An Expense proposed from voice, typed text («кофе 350»), receipt photo or 
 Each Draft card has its own short id; several can be open at once.
 _Avoid_: Pending expense, suggestion
 
+**Correction**:
+A Category a person changed on a Draft card before saving it: the comment, the Category the bot proposed and the one they chose. It outranks past Expenses when the bot proposes a Category for a similar Draft.
+_Avoid_: Edit, rule, training data
+
 **Receipt**:
 A Serbian fiscal receipt with its QR. Its items come from the tax site, and its number goes into the Receipt column of every Expense saved from it, so the same receipt can be recognised again. A receipt photo without a readable QR is read from the photo instead.
 _Avoid_: Check, invoice (except for the number), bill
@@ -60,7 +64,7 @@ A message to the chat set in `DASHBOARD_CHAT_ID` on the 5th and 20th (or on requ
 _Avoid_: Notification, alert, overdue payment
 
 **Sheets**:
-The Google Spreadsheet that stores Data, Config, Meta, Regular_expenses, and Users worksheets.
+The Google Spreadsheet that stores Data, Config, Meta, Regular_expenses, Users, and Corrections worksheets.
 _Avoid_: Database, workbook (when meaning this spreadsheet)
 
 **Dashboard**:

@@ -50,9 +50,9 @@ def row(day: date, category: str, amount: float, comment: str, currency: str = "
                currency=currency, who="Azat", comment=comment)
 
 
-def read(text: str = RAIFFEISEN, examples: list[tuple[str, str]] | None = None) -> Any:
+def read(text: str = RAIFFEISEN, hints: str = "") -> Any:
     return cp.read_charge(text, categories=CATS, currencies=CURS, default_currency="дин",
-                          examples=examples or [])
+                          hints=hints)
 
 
 # ---------- reading the notification ----------
@@ -82,8 +82,8 @@ def test_unknown_category_and_currency_fall_back(claude: type[FakeAnthropic]) ->
     assert read() == cp.Charge(amount=12.5, currency="дин", merchant="Shop", category="Other")
 
 
-def test_past_categories_go_into_the_prompt(claude: type[FakeAnthropic]) -> None:
-    read(YETTEL, examples=[("Yandex Go", "Transport")])
+def test_hints_go_into_the_prompt(claude: type[FakeAnthropic]) -> None:
+    read(YETTEL, hints="- «Yandex Go» → категория «Transport»\n")
     assert "«Yandex Go» → категория «Transport»" in claude.prompts[0]
 
 
@@ -91,17 +91,6 @@ def test_without_api_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
         read()
-
-
-# ---------- past categories ----------
-
-def test_past_categories_found_in_text_most_used_first() -> None:
-    day = date(2026, 12, 1)
-    rows = [row(day, "Transport", 500, "Yandex Go"), row(day, "Transport", 700, "yandex go"),
-            row(day, "Food", 300, "Yandex Go"), row(day, "Sport", 4700, "fitpass"),
-            row(day, "Food", 1, "Go"), row(day, "Food", 1, "Maxi")]
-    assert cp.past_categories(rows, YETTEL) == [("Yandex Go", "Transport")]
-    assert cp.past_categories(rows, RAIFFEISEN) == [("fitpass", "Sport")]
 
 
 # ---------- repeats ----------
